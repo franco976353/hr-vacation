@@ -1,80 +1,131 @@
 "use server";
 
-import { auth } from "@/auth";
-import { PrismaClient } from "@prisma/client";
-import { PrismaPg } from "@prisma/adapter-pg";
+import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth-guards";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
-import { calculateVacationDays, calculateSpecialDays } from "@/lib/holidays";
+import {
+    calculateVacationDays,
+    calculateSpecialDays,
+    MAX_REQUEST_SPAN_DAYS,
+} from "@/lib/holidays";
 
-const adapter = new PrismaPg({ connectionString: process.env.DATABASE_URL! });
-const prisma = new PrismaClient({ adapter });
+const ALLOWED_TYPES = new Set(["vacaciones", "especial"]);
 
-export async function submitVacationRequest(formData: FormData) {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("No autenticado");
+export type VacationRequestResult = {
+    error?: string;
+};
 
-    const startDateStr = formData.get("startDate") as string;
-    const endDateStr = formData.get("endDate") as string;
-    const type = formData.get("type") as string;
-
-    if (!startDateStr || !endDateStr || !type) {
-        throw new Error("Faltan datos de la solicitud");
+export async function submitVacationRequest(
+    _prevState: VacationRequestResult,
+    formData: FormData
+): Promise<VacationRequestResult> {
+    let authUser;
+    try {
+        authUser = await requireAuth();
+    } catch {
+        return { error: "Debes iniciar sesión para enviar una solicitud." };
     }
 
-    const startDate = new Date(startDateStr);
-    const endDate = new Date(endDateStr);
+    const startDateRaw = formData.get("startDate");
+    const endDateRaw = formData.get("endDate");
+    const typeRaw = formData.get("type");
 
-    // Get current user to check balances
-    const user = await prisma.user.findUnique({
-        where: { email: session.user.email }
-    });
+    if (
+        typeof startDateRaw !== "string" ||
+        typeof endDateRaw !== "string" ||
+        typeof typeRaw !== "string" ||
+        !startDateRaw ||
+        !endDateRaw ||
+        !ALLOWED_TYPES.has(typeRaw)
+    ) {
+        return { error: "Datos de solicitud inválidos." };
+    }
 
-    if (!user) throw new Error("Usuario no encontrado");
+    const startDate = new Date(startDateRaw);
+    const endDate = new Date(endDateRaw);
 
-    // Calculate days based on type
+    if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
+        return { error: "Las fechas seleccionadas no son válidas." };
+    }
+
+    const normalizedStart = new Date(startDate);
+    normalizedStart.setHours(0, 0, 0, 0);
+    const normalizedEnd = new Date(endDate);
+    normalizedEnd.setHours(0, 0, 0, 0);
+
+    if (normalizedEnd < normalizedStart) {
+        return { error: "La fecha de fin no puede ser anterior a la fecha de inicio." };
+    }
+
+    const calendarDays = calculateVacationDays(normalizedStart, normalizedEnd);
+    if (calendarDays <= 0 || calendarDays > MAX_REQUEST_SPAN_DAYS) {
+        return {
+            error: `El rango debe ser de entre 1 y ${MAX_REQUEST_SPAN_DAYS} días corridos.`,
+        };
+    }
+
     let daysUsedCorridos = 0;
     let daysUsedHabiles = 0;
 
-    const calendarDays = calculateVacationDays(startDate, endDate);
-    const businessDays = calculateSpecialDays(startDate, endDate);
-
-    switch (type) {
-        case "vacaciones":
-            daysUsedCorridos = calendarDays;
-            break;
-        case "especial":
-            daysUsedHabiles = businessDays;
-            break;
-        default:
-            throw new Error("Modo inválido");
+    if (typeRaw === "vacaciones") {
+        daysUsedCorridos = calendarDays;
+    } else {
+        daysUsedHabiles = calculateSpecialDays(normalizedStart, normalizedEnd);
+        if (daysUsedHabiles <= 0) {
+            return {
+                error: "El período seleccionado no contiene días hábiles computables.",
+            };
+        }
     }
 
-    // (Opcional) Validar saldos aquí
-    if (user.saldo_dias_corridos < daysUsedCorridos || user.saldo_dias_habiles < daysUsedHabiles) {
-        throw new Error("Saldo insuficiente para esta solicitud");
+    try {
+        const result = await prisma.$transaction(async (tx) => {
+            // Descuento atómico y condicional (evita race conditions / saldos negativos)
+            const updated = await tx.user.updateMany({
+                where: {
+                    id: authUser.id,
+                    saldo_dias_corridos: { gte: daysUsedCorridos },
+                    saldo_dias_habiles: { gte: daysUsedHabiles },
+                },
+                data: {
+                    saldo_dias_corridos: { decrement: daysUsedCorridos },
+                    saldo_dias_habiles: { decrement: daysUsedHabiles },
+                },
+            });
+
+            if (updated.count !== 1) {
+                return { ok: false as const, error: "Saldo insuficiente para esta solicitud." };
+            }
+
+            await tx.vacationRequest.create({
+                data: {
+                    userId: authUser.id,
+                    startDate: normalizedStart,
+                    endDate: normalizedEnd,
+                    requestType: typeRaw,
+                    daysUsedCorridos,
+                    daysUsedHabiles,
+                    status: "PENDING",
+                },
+            });
+
+            return { ok: true as const };
+        });
+
+        if (!result.ok) {
+            return { error: result.error };
+        }
+    } catch (error) {
+        console.error(
+            "[SECURITY] Error en submitVacationRequest:",
+            error instanceof Error ? error.name : "UnknownError"
+        );
+        return { error: "No se pudo procesar la solicitud. Intenta nuevamente." };
     }
 
-    // Crear la solicitud en DB
-    await prisma.vacationRequest.create({
-        data: {
-            userId: user.id,
-            startDate,
-            endDate,
-            requestType: type,
-            daysUsedCorridos,
-            daysUsedHabiles,
-            status: "PENDING"
-        }
-    });
-
-    // Descontar saldo provisionalmente (o se descuenta cuando se apruebe, dependiendo de la regla de HR)
-    await prisma.user.update({
-        where: { id: user.id },
-        data: {
-            saldo_dias_corridos: user.saldo_dias_corridos - daysUsedCorridos,
-            saldo_dias_habiles: user.saldo_dias_habiles - daysUsedHabiles,
-        }
-    });
-
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/history");
+    revalidatePath("/admin");
     redirect("/dashboard");
 }

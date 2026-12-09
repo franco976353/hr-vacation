@@ -2,11 +2,23 @@
 
 import { useState } from "react";
 import {
-    startOfMonth, endOfMonth, startOfWeek, endOfWeek, eachDayOfInterval,
-    format, isSameMonth, isToday, addMonths, subMonths, isWithinInterval, startOfDay, endOfDay
+    startOfMonth,
+    endOfMonth,
+    startOfWeek,
+    endOfWeek,
+    eachDayOfInterval,
+    format,
+    isSameMonth,
+    isToday,
+    addMonths,
+    subMonths,
+    isWithinInterval,
+    startOfDay,
+    endOfDay,
 } from "date-fns";
 import { es } from "date-fns/locale";
-import { ChevronLeft, ChevronRight, X } from "lucide-react";
+import { CheckCircle2, ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import ModalDialog from "@/components/ui/ModalDialog";
 
 type RequestType = {
     id: string;
@@ -24,175 +36,261 @@ type RequestType = {
     };
 };
 
-export default function TeamCalendar({ requests }: { requests: RequestType[] }) {
+export default function TeamCalendar({
+    requests,
+    isSuperAdmin = false,
+}: {
+    requests: RequestType[];
+    isSuperAdmin?: boolean;
+}) {
     const [currentDate, setCurrentDate] = useState(new Date());
-    const [selectedDay, setSelectedDay] = useState<{ date: Date, events: RequestType[] } | null>(null);
+    const [selectedDay, setSelectedDay] = useState<{ date: Date; events: RequestType[] } | null>(
+        null
+    );
+    const [orgFilter, setOrgFilter] = useState("ALL");
+
+    const organizationNames = isSuperAdmin
+        ? Array.from(new Set(requests.map((r) => r.user.organization.name))).sort()
+        : [];
+
+    const visibleRequests =
+        isSuperAdmin && orgFilter !== "ALL"
+            ? requests.filter((r) => r.user.organization.name === orgFilter)
+            : requests;
 
     const monthStart = startOfMonth(currentDate);
     const monthEnd = endOfMonth(currentDate);
-    const startDate = startOfWeek(monthStart, { weekStartsOn: 1 }); // Lunes
+    const startDate = startOfWeek(monthStart, { weekStartsOn: 1 });
     const endDate = endOfWeek(monthEnd, { weekStartsOn: 1 });
 
-    const dateFormat = "MMMM yyyy";
     const days = eachDayOfInterval({ start: startDate, end: endDate });
-
-    const nextMonth = () => setCurrentDate(addMonths(currentDate, 1));
-    const prevMonth = () => setCurrentDate(subMonths(currentDate, 1));
-
     const weekDays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
     return (
-        <div className="bg-[#131720]/80 backdrop-blur-xl border border-white/10 rounded-3xl p-4 sm:p-6 shadow-[0_15px_60px_-15px_rgba(0,195,255,0.1)] relative z-10 transition-all duration-500">
-            <div className="flex flex-col sm:flex-row justify-between items-center mb-4 gap-4">
-                <h2 className="text-xl sm:text-2xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-[var(--electric-blue)] to-[var(--metallic-blue)] capitalize flex items-center gap-3">
-                    <span className="relative flex h-2 w-2">
-                        <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-[var(--electric-blue)] opacity-75"></span>
-                        <span className="relative inline-flex rounded-full h-2 w-2 bg-[var(--electric-blue)]"></span>
-                    </span>
-                    {format(currentDate, dateFormat, { locale: es })}
-                </h2>
-                <div className="flex gap-2">
-                    <button onClick={prevMonth} className="p-2 rounded-xl border border-white/10 hover:border-[var(--electric-blue)]/50 hover:bg-[var(--electric-blue)]/10 hover:shadow-[0_0_15px_rgba(0,195,255,0.2)] transition-all duration-300 group">
-                        <ChevronLeft className="w-5 h-5 text-gray-400 group-hover:text-[var(--electric-blue)] transition-colors" />
+        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+            {/* Cabecera del calendario */}
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-5 border-b border-slate-100">
+                <div>
+                    <h2 className="text-lg font-semibold tracking-tight text-slate-900 capitalize">
+                        {format(currentDate, "MMMM yyyy", { locale: es })}
+                    </h2>
+                    <div className="flex items-center gap-4 mt-1 text-xs text-slate-500">
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
+                            Aprobada
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
+                            Pendiente
+                        </span>
+                    </div>
+                </div>
+
+                <div className="flex items-center gap-2 flex-wrap">
+                    {isSuperAdmin && organizationNames.length > 0 && (
+                        <select
+                            value={orgFilter}
+                            onChange={(e) => setOrgFilter(e.target.value)}
+                            aria-label="Filtrar por organización"
+                            className="bg-white text-slate-700 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium focus:outline-none focus:border-blue-600 transition cursor-pointer"
+                        >
+                            <option value="ALL">Todas las organizaciones</option>
+                            {organizationNames.map((orgName) => (
+                                <option key={orgName} value={orgName}>
+                                    {orgName}
+                                </option>
+                            ))}
+                        </select>
+                    )}
+
+                    <button
+                        type="button"
+                        onClick={() => setCurrentDate(new Date())}
+                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+                    >
+                        Hoy
                     </button>
-                    <button onClick={nextMonth} className="p-2 rounded-xl border border-white/10 hover:border-[var(--electric-blue)]/50 hover:bg-[var(--electric-blue)]/10 hover:shadow-[0_0_15px_rgba(0,195,255,0.2)] transition-all duration-300 group">
-                        <ChevronRight className="w-5 h-5 text-gray-400 group-hover:text-[var(--electric-blue)] transition-colors" />
-                    </button>
+
+                    <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden bg-white">
+                        <button
+                            type="button"
+                            onClick={() => setCurrentDate(subMonths(currentDate, 1))}
+                            aria-label="Mes anterior"
+                            className="p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition border-r border-slate-200"
+                        >
+                            <ChevronLeft className="w-4 h-4" />
+                        </button>
+                        <button
+                            type="button"
+                            onClick={() => setCurrentDate(addMonths(currentDate, 1))}
+                            aria-label="Mes siguiente"
+                            className="p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition"
+                        >
+                            <ChevronRight className="w-4 h-4" />
+                        </button>
+                    </div>
                 </div>
             </div>
 
-            <div className="grid grid-cols-7 gap-1 sm:gap-2 mb-2">
-                {weekDays.map((day, idx) => (
-                    <div key={idx} className="text-center text-[10px] font-bold text-gray-400 uppercase tracking-widest py-1">
+            {/* Encabezados de días */}
+            <div className="grid grid-cols-7 gap-1.5 mb-2">
+                {weekDays.map((day) => (
+                    <div
+                        key={day}
+                        className="text-center text-[11px] font-semibold text-slate-500 uppercase tracking-wider py-1"
+                    >
                         {day}
                     </div>
                 ))}
             </div>
 
-            <div className="grid grid-cols-7 gap-1 sm:gap-2">
+            {/* Grilla mensual */}
+            <div className="grid grid-cols-7 gap-1.5">
                 {days.map((day, idx) => {
                     const isCurrentMonth = isSameMonth(day, monthStart);
                     const isDayToday = isToday(day);
 
-                    // Buscar eventos para este día
-                    const dayEvents = requests.filter(req => {
+                    const dayEvents = visibleRequests.filter((req) => {
                         const reqStart = startOfDay(new Date(req.startDate));
                         const reqEnd = endOfDay(new Date(req.endDate));
                         return isWithinInterval(day, { start: reqStart, end: reqEnd });
                     });
 
+                    const clickable = dayEvents.length > 0;
+
                     return (
-                        <div
+                        <button
+                            type="button"
                             key={idx}
-                            onClick={() => dayEvents.length > 0 && setSelectedDay({ date: day, events: dayEvents })}
-                            className={`min-h-[50px] md:min-h-[80px] p-1.5 border rounded-xl transition-all duration-300 relative group overflow-hidden 
-                                ${!isCurrentMonth ? "bg-[#0a0a0a]/50 border-white/5 opacity-50" : "bg-white/[0.02] border-white/10"} 
-                                ${isDayToday ? "border-[var(--electric-blue)]/50 bg-[var(--electric-blue)]/5" : ""} 
-                                ${dayEvents.length > 0 ? "hover:bg-white/[0.06] hover:border-[var(--electric-blue)]/30 hover:shadow-[0_0_15px_rgba(0,195,255,0.1)] cursor-pointer hover:scale-[1.02]" : ""}`}
+                            disabled={!clickable}
+                            onClick={() => clickable && setSelectedDay({ date: day, events: dayEvents })}
+                            className={`text-left min-h-[76px] md:min-h-[92px] p-2 rounded-xl border transition flex flex-col justify-start ${
+                                !isCurrentMonth
+                                    ? "bg-slate-50/70 border-slate-100 text-slate-400"
+                                    : "bg-white border-slate-200/80 text-slate-900"
+                            } ${
+                                isDayToday ? "ring-1 ring-blue-600 border-blue-600 bg-blue-50/20" : ""
+                            } ${
+                                clickable
+                                    ? "hover:border-slate-400 hover:bg-slate-50/80 cursor-pointer"
+                                    : "cursor-default"
+                            }`}
                         >
-                            {isDayToday && (
-                                <div className="absolute inset-x-0 top-0 h-1 bg-gradient-to-r from-[var(--electric-blue)] to-[var(--metallic-blue)]"></div>
-                            )}
-                            <div className="flex justify-between items-start mb-1">
-                                <span className={`text-[10px] sm:text-xs font-bold w-5 h-5 sm:w-6 sm:h-6 flex items-center justify-center rounded-lg ${isDayToday ? "bg-gradient-to-r from-[var(--electric-blue)] to-[var(--metallic-blue)] text-white shadow-[0_0_10px_rgba(0,195,255,0.4)]" : "text-gray-400 group-hover:text-white transition-colors"
-                                    }`}>
+                            <div className="flex items-center justify-between w-full mb-1.5">
+                                <span
+                                    className={`text-xs font-semibold tabular-nums w-6 h-6 inline-flex items-center justify-center rounded-md ${
+                                        isDayToday
+                                            ? "bg-blue-700 text-white"
+                                            : isCurrentMonth
+                                              ? "text-slate-700"
+                                              : "text-slate-400"
+                                    }`}
+                                >
                                     {format(day, "d")}
                                 </span>
                                 {dayEvents.length > 0 && (
-                                    <span className="flex items-center justify-center bg-white/10 text-[9px] text-white rounded-full w-4 h-4">{dayEvents.length}</span>
+                                    <span className="text-[10px] font-semibold text-slate-500 bg-slate-100 px-1.5 py-0.5 rounded-md tabular-nums">
+                                        {dayEvents.length}
+                                    </span>
                                 )}
                             </div>
 
-                            {/* Contenedor de eventos en celda */}
-                            <div className="space-y-1 overflow-y-auto max-h-[40px] md:max-h-[60px] scrollbar-hide">
-                                {dayEvents.map(event => {
-                                    const statusColor = event.status === "APPROVED"
-                                        ? "from-emerald-500/20 to-emerald-500/10 border-emerald-500/30 text-emerald-400"
-                                        : event.status === "PENDING"
-                                            ? "from-amber-500/20 to-amber-500/10 border-amber-500/30 text-amber-400"
-                                            : "from-red-500/20 to-red-500/10 border-red-500/30 text-red-400";
-
+                            <div className="space-y-1 w-full overflow-hidden">
+                                {dayEvents.slice(0, 2).map((event) => {
+                                    const isApproved = event.status === "APPROVED";
                                     return (
-                                        <div key={event.id} className={`p-1 rounded bg-gradient-to-br border backdrop-blur-sm transition-all ${statusColor}`}>
-                                            <p className="font-bold text-[8px] sm:text-[9px] truncate flex items-center gap-1" title={`${event.user.name} ${event.user.surname}`}>
-                                                <span className={`w-1 h-1 rounded-full ${event.status === "APPROVED" ? "bg-emerald-400" : "bg-amber-400"}`}></span>
-                                                {event.user.name}
-                                            </p>
+                                        <div
+                                            key={event.id}
+                                            title={`${event.user.name ?? ""} ${event.user.surname ?? ""}`}
+                                            className={`px-1.5 py-0.5 rounded-md text-[10px] font-medium truncate border ${
+                                                isApproved
+                                                    ? "bg-emerald-50 border-emerald-200 text-emerald-800"
+                                                    : "bg-amber-50 border-amber-200 text-amber-800"
+                                            }`}
+                                        >
+                                            {event.user.name}
                                         </div>
                                     );
                                 })}
+                                {dayEvents.length > 2 && (
+                                    <div className="text-[10px] text-slate-500 font-medium pl-1">
+                                        +{dayEvents.length - 2} más
+                                    </div>
+                                )}
                             </div>
-                        </div>
+                        </button>
                     );
                 })}
             </div>
 
-            {/* Sexy Modal para ver Detalles */}
-            {selectedDay && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
-                    {/* Backdrop */}
-                    <div 
-                        className="absolute inset-0 bg-black/60 backdrop-blur-md transition-opacity duration-300"
-                        onClick={() => setSelectedDay(null)}
-                    ></div>
-                    
-                    {/* Modal Content */}
-                    <div 
-                        className="relative bg-[#0A101F] border border-[var(--electric-blue)]/50 rounded-3xl w-full max-w-md p-6 sm:p-8 shadow-[0_0_80px_rgba(0,195,255,0.25)] transform transition-all duration-500 ease-out scale-100 opacity-100 animate-pop-3d" 
-                        style={{ transformStyle: 'preserve-3d' }}
-                    >
-                        <button 
-                            onClick={() => setSelectedDay(null)}
-                            className="absolute top-4 right-4 p-2 bg-white/5 hover:bg-white/10 rounded-full text-gray-400 hover:text-white transition-colors"
-                        >
-                            <X className="w-5 h-5" />
-                        </button>
-
-                        <div className="mb-6">
-                            <h3 className="text-2xl font-bold text-white mb-1 capitalize">
-                                {format(selectedDay.date, "EEEE d 'de' MMMM", { locale: es })}
-                            </h3>
-                            <p className="text-[var(--electric-blue)] text-sm font-medium">
-                                {selectedDay.events.length} {selectedDay.events.length === 1 ? 'Solicitud' : 'Solicitudes'} este día
-                            </p>
-                        </div>
-
-                        <div className="space-y-4 max-h-[60vh] overflow-y-auto pr-2 custom-scrollbar">
-                            {selectedDay.events.map(event => {
-                                const isApproved = event.status === "APPROVED";
-                                return (
-                                    <div key={event.id} className={`p-4 rounded-2xl border ${isApproved ? 'bg-emerald-500/5 border-emerald-500/20' : 'bg-amber-500/5 border-amber-500/20'} relative overflow-hidden group`}>
-                                        <div className={`absolute top-0 left-0 w-1 h-full ${isApproved ? 'bg-emerald-500' : 'bg-amber-500'}`}></div>
-                                        
-                                        <div className="flex justify-between items-start mb-2">
-                                            <h4 className="text-lg font-bold text-white group-hover:text-[var(--electric-blue)] transition-colors">
+            {/* Modal nativo accesible de detalle del día */}
+            <ModalDialog
+                open={!!selectedDay}
+                onClose={() => setSelectedDay(null)}
+                title={
+                    selectedDay
+                        ? format(selectedDay.date, "EEEE d 'de' MMMM", { locale: es })
+                        : "Detalle"
+                }
+                subtitle={
+                    selectedDay
+                        ? `${selectedDay.events.length} ${selectedDay.events.length === 1 ? "licencia programada" : "licencias programadas"}`
+                        : undefined
+                }
+            >
+                {selectedDay && (
+                    <div className="space-y-3">
+                        {selectedDay.events.map((event) => {
+                            const isApproved = event.status === "APPROVED";
+                            return (
+                                <div
+                                    key={event.id}
+                                    className="p-4 rounded-xl border border-slate-200 bg-slate-50/70"
+                                >
+                                    <div className="flex items-start justify-between gap-3 mb-2">
+                                        <div>
+                                            <h2 className="text-sm font-semibold text-slate-900">
                                                 {event.user.name} {event.user.surname}
-                                            </h4>
-                                            <span className={`text-[10px] font-bold px-2 py-1 rounded-full uppercase tracking-wider ${isApproved ? 'bg-emerald-500/20 text-emerald-400' : 'bg-amber-500/20 text-amber-400'}`}>
-                                                {isApproved ? 'Aprobada' : 'Pendiente'}
-                                            </span>
-                                        </div>
-                                        
-                                        <div className="space-y-1">
-                                            <p className="text-sm text-gray-300 flex items-center gap-2">
-                                                <span className="text-gray-500">Cargo:</span> {event.user.position || "-"}
-                                            </p>
-                                            <p className="text-sm text-gray-300 flex items-center gap-2">
-                                                <span className="text-gray-500">Tipo:</span> 
-                                                <span className="capitalize">{event.requestType === "vacaciones" ? "Vacaciones Anuales" : "Licencia Especial"}</span>
-                                            </p>
-                                            <p className="text-sm text-gray-300 flex items-center gap-2">
-                                                <span className="text-gray-500">Período:</span> 
-                                                {format(new Date(event.startDate), "dd/MM")} al {format(new Date(event.endDate), "dd/MM")}
+                                            </h2>
+                                            <p className="text-xs text-slate-500">
+                                                {event.user.position || "Colaborador"}
+                                                {isSuperAdmin ? ` · ${event.user.organization.name}` : ""}
                                             </p>
                                         </div>
+                                        <span
+                                            className={`inline-flex items-center gap-1 text-[11px] font-semibold px-2.5 py-0.5 rounded-full border ${
+                                                isApproved
+                                                    ? "bg-emerald-50 text-emerald-800 border-emerald-200"
+                                                    : "bg-amber-50 text-amber-800 border-amber-200"
+                                            }`}
+                                        >
+                                            {isApproved ? (
+                                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                            ) : (
+                                                <Clock className="w-3 h-3" aria-hidden="true" />
+                                            )}
+                                            {isApproved ? "Aprobada" : "Pendiente"}
+                                        </span>
                                     </div>
-                                );
-                            })}
-                        </div>
+                                    <div className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-slate-600 pt-2 border-t border-slate-200/70">
+                                        <span>
+                                            <strong className="font-medium text-slate-800">Tipo:</strong>{" "}
+                                            {event.requestType === "vacaciones"
+                                                ? "Vacaciones anuales"
+                                                : "Licencia especial"}
+                                        </span>
+                                        <span className="tabular-nums">
+                                            <strong className="font-medium text-slate-800">Período:</strong>{" "}
+                                            {format(new Date(event.startDate), "dd/MM/yyyy")} –{" "}
+                                            {format(new Date(event.endDate), "dd/MM/yyyy")}
+                                        </span>
+                                    </div>
+                                </div>
+                            );
+                        })}
                     </div>
-                </div>
-            )}
-        </div>
+                )}
+            </ModalDialog>
+        </section>
     );
 }

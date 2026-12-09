@@ -13,8 +13,8 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
-  title: "HR Vacation System",
-  description: "Plataforma de gestión de vacaciones corporativas",
+  title: "HR Vacation · Gestión Corporativa de Licencias",
+  description: "Plataforma corporativa de gestión de vacaciones y licencias de personal",
 };
 
 export default function RootLayout({
@@ -23,9 +23,9 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en">
+    <html lang="es">
       <body
-        className={`${geistSans.variable} ${geistMono.variable} antialiased`}
+        className={`${geistSans.variable} ${geistMono.variable} bg-slate-50 text-slate-900 antialiased selection:bg-blue-100 selection:text-blue-900`}
       >
         {children}
       </body>

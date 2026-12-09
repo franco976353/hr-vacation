@@ -2,6 +2,8 @@
 
 import { useState } from "react";
 import { updateBalances } from "./actions";
+import ModalDialog from "@/components/ui/ModalDialog";
+import { AlertCircle } from "lucide-react";
 
 interface EditBalancesModalProps {
     userId: string;
@@ -22,7 +24,6 @@ export default function EditBalancesModal({
     const [isLoading, setIsLoading] = useState(false);
     const [error, setError] = useState<string | null>(null);
 
-    const handleOpen = () => setIsOpen(true);
     const handleClose = () => {
         setIsOpen(false);
         setCorridos(initialCorridos.toString());
@@ -38,8 +39,8 @@ export default function EditBalancesModal({
         const c = parseInt(corridos, 10);
         const h = parseInt(habiles, 10);
 
-        if (isNaN(c) || isNaN(h)) {
-            setError("Los valores deben ser números válidos");
+        if (isNaN(c) || isNaN(h) || c < 0 || c > 365 || h < 0 || h > 365) {
+            setError("Los valores deben ser enteros entre 0 y 365.");
             setIsLoading(false);
             return;
         }
@@ -47,8 +48,8 @@ export default function EditBalancesModal({
         try {
             await updateBalances(userId, c, h);
             setIsOpen(false);
-        } catch (err: any) {
-            setError(err.message || "Ocurrió un error al actualizar los saldos");
+        } catch {
+            setError("Ocurrió un error al actualizar los saldos.");
         } finally {
             setIsLoading(false);
         }
@@ -58,71 +59,78 @@ export default function EditBalancesModal({
         <>
             <button
                 type="button"
-                onClick={handleOpen}
-                className="text-sm text-[var(--electric-blue)] hover:text-white transition flex items-center gap-1 font-medium"
+                onClick={() => setIsOpen(true)}
+                className="text-xs font-medium text-blue-700 hover:text-blue-900 transition"
             >
-                Editar Saldos
+                Editar saldos
             </button>
 
-            {isOpen && (
-                <div className="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm">
-                    <div className="bg-[#1A1F2B] border border-white/10 rounded-2xl w-full max-w-sm p-6 shadow-2xl relative">
-                        <h2 className="text-xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-[var(--electric-blue)] to-[var(--metallic-blue)] mb-4">
-                            Editar saldos - {userName}
-                        </h2>
+            <ModalDialog
+                open={isOpen}
+                onClose={handleClose}
+                title="Editar saldos"
+                subtitle={userName}
+            >
+                <form onSubmit={handleSave} className="space-y-4">
+                    {error && (
+                        <div
+                            role="alert"
+                            className="flex items-start gap-2 p-3 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
+                        >
+                            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{error}</span>
+                        </div>
+                    )}
 
-                        <form onSubmit={handleSave} className="flex flex-col gap-4">
-                            <div>
-                                <label className="block text-sm font-medium text-gray-300 mb-1">
-                                    Días Corridos
-                                </label>
-                                <input
-                                    type="number"
-                                    value={corridos}
-                                    onChange={(e) => setCorridos(e.target.value)}
-                                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none focus:border-[var(--electric-blue)] focus:ring-1 focus:ring-[var(--electric-blue)] transition"
-                                    required
-                                />
-                            </div>
-
-                            <div>
-                                <label className="block text-sm font-medium text-gray-300 mb-1">
-                                    Días Hábiles
-                                </label>
-                                <input
-                                    type="number"
-                                    value={habiles}
-                                    onChange={(e) => setHabiles(e.target.value)}
-                                    className="w-full bg-white/5 border border-white/10 rounded-xl px-4 py-2 text-white focus:outline-none focus:border-[var(--electric-blue)] focus:ring-1 focus:ring-[var(--electric-blue)] transition"
-                                    required
-                                />
-                            </div>
-
-                            {error && (
-                                <p className="text-red-400 text-sm mt-2">{error}</p>
-                            )}
-
-                            <div className="flex items-center gap-3 mt-4">
-                                <button
-                                    type="button"
-                                    onClick={handleClose}
-                                    className="flex-1 py-2 px-4 bg-white/5 hover:bg-white/10 text-white rounded-xl transition"
-                                    disabled={isLoading}
-                                >
-                                    Cancelar
-                                </button>
-                                <button
-                                    type="submit"
-                                    className="flex-1 py-2 px-4 bg-gradient-to-r from-[var(--electric-blue)] to-[var(--metallic-blue)] hover:opacity-90 text-white rounded-xl transition disabled:opacity-50 font-medium"
-                                    disabled={isLoading}
-                                >
-                                    {isLoading ? "Guardando..." : "Guardar"}
-                                </button>
-                            </div>
-                        </form>
+                    <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                            Días corridos
+                        </label>
+                        <input
+                            type="number"
+                            min={0}
+                            max={365}
+                            value={corridos}
+                            onChange={(e) => setCorridos(e.target.value)}
+                            className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 tabular-nums focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            required
+                        />
                     </div>
-                </div>
-            )}
+
+                    <div>
+                        <label className="block text-sm font-medium text-slate-700 mb-1.5">
+                            Días especiales (hábiles)
+                        </label>
+                        <input
+                            type="number"
+                            min={0}
+                            max={365}
+                            value={habiles}
+                            onChange={(e) => setHabiles(e.target.value)}
+                            className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 tabular-nums focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            required
+                        />
+                    </div>
+
+                    <div className="flex items-center justify-end gap-2.5 pt-3 border-t border-slate-100">
+                        <button
+                            type="button"
+                            onClick={handleClose}
+                            disabled={isLoading}
+                            className="px-4 py-2 rounded-xl border border-slate-300 bg-white hover:bg-slate-50 text-slate-700 text-sm font-medium transition"
+                        >
+                            Cancelar
+                        </button>
+                        <button
+                            type="submit"
+                            disabled={isLoading}
+                            className="px-4 py-2 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium transition disabled:opacity-50"
+                        >
+                            {isLoading ? "Guardando..." : "Guardar cambios"}
+                        </button>
+                    </div>
+                </form>
+            </ModalDialog>
         </>
     );
 }

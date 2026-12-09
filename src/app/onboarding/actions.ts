@@ -1,93 +1,131 @@
 "use server";
 
-import { auth } from "@/auth";
 import { prisma } from "@/lib/prisma";
+import { requireAuth } from "@/lib/auth-guards";
+import { revalidatePath } from "next/cache";
 import { redirect } from "next/navigation";
 
 export async function submitOnboarding(formData: FormData) {
-    const session = await auth();
-    if (!session?.user?.email) throw new Error("No autenticado");
+    const authUser = await requireAuth();
 
-    const name = formData.get("name") as String;
-    const surname = formData.get("surname") as String;
-    const position = formData.get("position") as String;
-    const orgName = formData.get("organization") as String;
-    const birthdayStr = formData.get("birthday") as String;
-    const joinDateStr = formData.get("join_date") as String;
+    // Verificar estado actual en BD: impedir re-ejecución de onboarding para evitar reinicio de saldos o cambio de organización
+    const existingUser = await prisma.user.findUnique({
+        where: { id: authUser.id },
+        select: {
+            id: true,
+            join_date: true,
+            position: true,
+            organizationId: true,
+        },
+    });
 
-    if (!name || !surname || !position || !joinDateStr || !orgName) {
-        throw new Error("Faltan campos obligatorios");
+    if (!existingUser) {
+        throw new Error("Usuario no encontrado.");
     }
 
-    const joinDate = new Date(joinDateStr as string);
-    const birthday = birthdayStr ? new Date(birthdayStr as string) : null;
+    if (existingUser.join_date && existingUser.position) {
+        redirect("/dashboard");
+    }
+
+    const rawName = formData.get("name");
+    const rawSurname = formData.get("surname");
+    const rawPosition = formData.get("position");
+    const rawBirthday = formData.get("birthday");
+    const rawJoinDate = formData.get("join_date");
+
+    if (
+        typeof rawName !== "string" ||
+        typeof rawSurname !== "string" ||
+        typeof rawPosition !== "string" ||
+        typeof rawJoinDate !== "string"
+    ) {
+        throw new Error("Faltan campos obligatorios.");
+    }
+
+    const name = rawName.trim();
+    const surname = rawSurname.trim();
+    const position = rawPosition.trim();
+
+    if (
+        !name ||
+        !surname ||
+        !position ||
+        name.length > 80 ||
+        surname.length > 80 ||
+        position.length > 100
+    ) {
+        throw new Error("Datos de perfil inválidos.");
+    }
+
+    // Validar fecha de ingreso (formato YYYY-MM o YYYY-MM-DD, no futura ni > 60 años atrás)
+    const joinDate = new Date(rawJoinDate.length === 7 ? `${rawJoinDate}-01T00:00:00.000Z` : rawJoinDate);
+    if (Number.isNaN(joinDate.getTime())) {
+        throw new Error("Fecha de ingreso inválida.");
+    }
+
+    const today = new Date();
+    const minJoinDate = new Date(today.getFullYear() - 60, today.getMonth(), today.getDate());
+    if (joinDate > today || joinDate < minJoinDate) {
+        throw new Error("La fecha de ingreso está fuera del rango permitido.");
+    }
+
+    let birthday: Date | null = null;
+    if (typeof rawBirthday === "string" && rawBirthday.trim() !== "") {
+        const parsedBirthday = new Date(rawBirthday);
+        const minBirth = new Date(today.getFullYear() - 100, 0, 1);
+        const maxBirth = new Date(today.getFullYear() - 16, today.getMonth(), today.getDate());
+        if (
+            Number.isNaN(parsedBirthday.getTime()) ||
+            parsedBirthday < minBirth ||
+            parsedBirthday > maxBirth
+        ) {
+            throw new Error("Fecha de nacimiento inválida.");
+        }
+        birthday = parsedBirthday;
+    }
 
     // Calcular antigüedad
-    const today = new Date();
     let yearsOfService = today.getFullYear() - joinDate.getFullYear();
     const m = today.getMonth() - joinDate.getMonth();
     if (m < 0 || (m === 0 && today.getDate() < joinDate.getDate())) {
         yearsOfService--;
     }
+    yearsOfService = Math.max(0, yearsOfService);
 
-    // Regla de Negocio: Calcular saldos iniciales
-    let saldo_corridos = 0;
-    let saldo_habiles = 0;
+    // Regla de negocio: saldos iniciales según antigüedad
+    let saldo_corridos = 14;
+    let saldo_habiles = 5;
 
-    if (yearsOfService < 5) {
-        saldo_corridos = 14;
-        saldo_habiles = 5;
-    } else if (yearsOfService >= 5 && yearsOfService < 10) {
-        saldo_corridos = 21;
-        saldo_habiles = 5;
-    } else if (yearsOfService >= 10 && yearsOfService < 20) {
-        saldo_corridos = 28;
-        saldo_habiles = 10;
-    } else {
+    if (yearsOfService >= 20) {
         saldo_corridos = 35;
         saldo_habiles = 10;
+    } else if (yearsOfService >= 10) {
+        saldo_corridos = 28;
+        saldo_habiles = 10;
+    } else if (yearsOfService >= 5) {
+        saldo_corridos = 21;
+        saldo_habiles = 5;
     }
 
-    // Buscar o crear la organización por el nombre seleccionado
-    const domain = session.user.email.split('@')[1] || "masterbroker.com.ar";
-
-    // Primero, intenta buscar si ya existe una organización con ese nombre
-    // Usamos findFirst en lugar de findUnique porque Name no es @unique en el schema actua.
-    let org = await prisma.organization.findFirst({ where: { name: orgName as string } });
-    if (!org) {
-        // En caso que el dominio colisione, generamos uno ad-hoc para la organizacion nueva
-        const slugDomain = `${(orgName as string).replace(/\s+/g, '').toLowerCase()}.com`;
-        org = await prisma.organization.create({
-            data: { name: orgName as string, domain: slugDomain }
-        });
-    }
-
-    // Upsert: Si el usuario existe lo actualiza, si no existe (ej: mock dev) lo crea
-    await prisma.user.upsert({
-        where: { email: session.user.email },
-        update: {
-            name: name as string,
-            surname: surname as string,
-            position: position as string,
-            birthday: birthday,
-            join_date: joinDate,
-            saldo_dias_corridos: saldo_corridos,
-            saldo_dias_habiles: saldo_habiles,
-            organizationId: org.id
+    // Actualización segura: preserva organizationId asignado al usuario (evita salto entre organizaciones)
+    // y exige join_date: null para proteger contra ejecuciones concurrentes.
+    await prisma.user.updateMany({
+        where: {
+            id: existingUser.id,
+            join_date: null,
         },
-        create: {
-            email: session.user.email,
-            password: "", // Add a dummy password for Prisma constraints; the user should already exist anyway.
-            name: name as string,
-            surname: surname as string,
-            position: position as string,
-            birthday: birthday,
+        data: {
+            name,
+            surname,
+            position,
+            birthday,
             join_date: joinDate,
             saldo_dias_corridos: saldo_corridos,
             saldo_dias_habiles: saldo_habiles,
-            organizationId: org.id
-        }
+        },
     });
 
+    revalidatePath("/dashboard");
+    revalidatePath("/admin");
     redirect("/dashboard");
 }

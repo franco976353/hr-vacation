@@ -7,10 +7,11 @@ datasource db {
 }
 
 model Organization {
-  id     String @id @default(uuid())
-  name   String
-  domain String @unique
-  users  User[]
+  id          String       @id @default(uuid())
+  name        String
+  domain      String       @unique
+  users       User[]
+  invitations Invitation[]
 }
 
 model User {
@@ -21,8 +22,12 @@ model User {
   position            String?
   birthday            DateTime?
   join_date           DateTime?
-  role                String            @default("EMPLOYEE")
+  role                String            @default("EMPLOYEE") // "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE"
+  isActive            Boolean           @default(true)
   password            String
+  tokenVersion        Int               @default(0)
+  failedLoginAttempts Int               @default(0)
+  lockoutUntil        DateTime?
   resetToken          String?
   resetTokenExpiry    DateTime?
   organizationId      String
@@ -31,6 +36,38 @@ model User {
   organization        Organization      @relation(fields: [organizationId], references: [id])
   approvals           VacationRequest[] @relation("ApprovedBy")
   requests            VacationRequest[] @relation("UserRequests")
+  sentInvitations     Invitation[]      @relation("InvitedBy")
+}
+
+model Invitation {
+  id             String       @id @default(uuid())
+  email          String
+  role           String       @default("EMPLOYEE") // "ADMIN" | "EMPLOYEE"
+  tokenHash      String       @unique
+  organizationId String
+  invitedById    String
+  presetName     String?
+  presetSurname  String?
+  presetPosition String?
+  expiresAt      DateTime
+  usedAt         DateTime?
+  revokedAt      DateTime?
+  createdAt      DateTime     @default(now())
+
+  organization Organization @relation(fields: [organizationId], references: [id])
+  invitedBy    User         @relation("InvitedBy", fields: [invitedById], references: [id])
+
+  @@index([email])
+  @@index([organizationId])
+}
+
+model RateLimitEntry {
+  key       String   @id
+  count     Int      @default(1)
+  resetAt   DateTime
+  updatedAt DateTime @updatedAt
+
+  @@index([resetAt])
 }
 
 model Holiday {

@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useActionState } from "react";
 import { addDays } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Calendar } from "@/components/ui/Calendar";
@@ -8,6 +8,7 @@ import GlowButton from "@/components/ui/GlowButton";
 import Link from "next/link";
 import { submitVacationRequest } from "./actions";
 import { calculateVacationDays, calculateSpecialDays } from "@/lib/holidays";
+import { AlertCircle, ArrowLeft, Info } from "lucide-react";
 
 export default function RequestVacationPage() {
     const [date, setDate] = useState<DateRange | undefined>({
@@ -17,15 +18,17 @@ export default function RequestVacationPage() {
 
     const [type, setType] = useState<"vacaciones" | "especial">("vacaciones");
     const [selectedDays, setSelectedDays] = useState(0);
+    const [state, formAction, isPending] = useActionState(submitVacationRequest, {});
 
     const from = date?.from;
     const to = date?.to;
 
     useEffect(() => {
         if (from && to) {
-            const days = type === "vacaciones" 
-                ? calculateVacationDays(from, to) 
-                : calculateSpecialDays(from, to);
+            const days =
+                type === "vacaciones"
+                    ? calculateVacationDays(from, to)
+                    : calculateSpecialDays(from, to);
             setSelectedDays(days);
         } else {
             setSelectedDays(0);
@@ -33,99 +36,142 @@ export default function RequestVacationPage() {
     }, [from, to, type]);
 
     return (
-        <div className="min-h-screen bg-[#0a0a0a] text-white p-6 sm:p-12">
-            <header className="max-w-4xl mx-auto flex justify-between items-center mb-12">
-                <div>
-                    <h1 className="text-3xl font-bold bg-clip-text text-transparent bg-gradient-to-r from-[var(--electric-blue)] to-[var(--metallic-blue)]">
-                        Nueva Solicitud
-                    </h1>
-                    <p className="text-gray-400">Selecciona las fechas de tu licencia.</p>
+        <div className="min-h-screen bg-slate-50 text-slate-900">
+            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+                <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+                    <Link
+                        href="/dashboard"
+                        className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition"
+                    >
+                        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                        Volver al panel
+                    </Link>
+                    <span className="text-sm font-semibold text-slate-900">Nueva Solicitud</span>
                 </div>
-                <Link href="/dashboard" className="text-gray-400 hover:text-white transition">
-                    Volver
-                </Link>
             </header>
 
-            <main className="max-w-4xl mx-auto grid grid-cols-1 md:grid-cols-2 gap-12">
-
-                {/* Lado izquierdo: Calendario interactivo */}
-                <div>
-                    <h2 className="text-xl font-semibold mb-6">Elige tus fechas</h2>
-                    <Calendar
-                        mode="range"
-                        selected={date}
-                        onSelect={setDate}
-                        className="w-full"
-                        numberOfMonths={1}
-                    />
+            <main className="max-w-5xl mx-auto px-4 sm:px-6 py-8">
+                <div className="mb-8">
+                    <h1 className="text-2xl sm:text-3xl font-semibold tracking-tight text-slate-900">
+                        Solicitar licencia o vacaciones
+                    </h1>
+                    <p className="text-sm text-slate-500 mt-1">
+                        Selecciona el rango de fechas en el calendario y confirma el tipo de licencia.
+                    </p>
                 </div>
 
-                {/* Lado derecho: Reglas y Resumen */}
-                <div className="bg-white/5 border border-white/10 rounded-3xl p-8 backdrop-blur-xl">
-                    <form action={submitVacationRequest} className="flex flex-col h-full">
-                        <h2 className="text-xl font-semibold mb-6">Resumen de la Solicitud</h2>
+                <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
+                    <div className="md:col-span-6">
+                        <Calendar
+                            mode="range"
+                            selected={date}
+                            onSelect={setDate}
+                            className="w-full"
+                            numberOfMonths={1}
+                        />
+                    </div>
 
-                        <div className="space-y-6 flex-1">
+                    <div className="md:col-span-6 bg-white border border-slate-200 rounded-2xl p-6 sm:p-7 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                        <form action={formAction} className="flex flex-col gap-5">
+                            <h2 className="text-base font-semibold text-slate-900 pb-3 border-b border-slate-100">
+                                Resumen de la solicitud
+                            </h2>
+
+                            {state?.error && (
+                                <div
+                                    role="alert"
+                                    className="flex items-start gap-2.5 p-3.5 text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
+                                >
+                                    <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                    <span>{state.error}</span>
+                                </div>
+                            )}
+
                             <div>
-                                <label className="text-gray-400 block text-sm mb-2">Asunto de licencia</label>
-                                <div className="flex flex-col sm:flex-row gap-2 bg-[#131720] p-1 rounded-xl">
+                                <label className="text-xs font-semibold uppercase tracking-wider text-slate-500 block mb-2">
+                                    Tipo de licencia
+                                </label>
+                                <div className="grid grid-cols-2 gap-2 bg-slate-100 p-1 rounded-xl border border-slate-200">
                                     <button
                                         type="button"
                                         onClick={() => setType("vacaciones")}
-                                        className={`flex-1 py-3 text-sm rounded-lg capitalize transition ${type === "vacaciones"
-                                            ? "bg-[var(--electric-blue)] font-bold shadow-lg text-white"
-                                            : "text-gray-400 hover:bg-white/5"
-                                            }`}
+                                        className={`py-2.5 px-3 text-sm rounded-lg font-medium transition ${
+                                            type === "vacaciones"
+                                                ? "bg-white text-slate-900 shadow-xs border border-slate-200"
+                                                : "text-slate-600 hover:text-slate-900"
+                                        }`}
                                     >
                                         Vacaciones
                                     </button>
-                                    <div className="flex-1 relative group bg-transparent">
-                                        <button
-                                            type="button"
-                                            onClick={() => setType("especial")}
-                                            className={`w-full h-full py-3 text-sm rounded-lg capitalize transition flex items-center justify-center gap-2 ${type === "especial"
-                                                ? "bg-[var(--metallic-blue)] text-white font-bold shadow-lg"
-                                                : "text-gray-400 hover:bg-white/5"
-                                                }`}
-                                        >
-                                            <span className="w-2 h-2 rounded-full bg-yellow-400 animate-pulse shadow-[0_0_10px_rgba(250,204,21,0.8)]"></span>
-                                            Licencia especial
-                                        </button>
-                                        {/* Tooltip Hover */}
-                                        <div className="absolute bottom-full left-1/2 -translate-x-1/2 mb-3 w-64 p-4 bg-[#1A1F2B] border border-white/20 text-xs text-gray-300 rounded-xl opacity-0 group-hover:opacity-100 transition-all duration-300 pointer-events-none z-50 shadow-2xl scale-95 group-hover:scale-100 origin-bottom">
-                                            <div className="absolute -bottom-2 left-1/2 -translate-x-1/2 w-4 h-4 bg-[#1A1F2B] border-r border-b border-white/20 rotate-45"></div>
-                                            <span className="relative z-10 font-medium">Día de estudio, turno médico, fallecimiento de un familiar, entre otros.</span>
-                                        </div>
-                                    </div>
+                                    <button
+                                        type="button"
+                                        onClick={() => setType("especial")}
+                                        className={`py-2.5 px-3 text-sm rounded-lg font-medium transition ${
+                                            type === "especial"
+                                                ? "bg-white text-slate-900 shadow-xs border border-slate-200"
+                                                : "text-slate-600 hover:text-slate-900"
+                                        }`}
+                                    >
+                                        Licencia especial
+                                    </button>
                                 </div>
-                                {/* Inputs ocultos para enviar en el action */}
+
+                                {type === "especial" && (
+                                    <p className="mt-2 flex items-start gap-1.5 text-xs text-slate-500">
+                                        <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
+                                        Día de estudio, turno médico, fallecimiento de familiar u otros motivos especiales (días hábiles).
+                                    </p>
+                                )}
+
                                 <input type="hidden" name="type" value={type} />
                                 <input type="hidden" name="startDate" value={from?.toISOString() || ""} />
                                 <input type="hidden" name="endDate" value={to?.toISOString() || ""} />
                                 <input type="hidden" name="selectedDays" value={selectedDays} />
                             </div>
 
-                            <div className="grid grid-cols-2 gap-4">
-                                <div className="bg-[#131720] p-4 rounded-xl border border-white/5">
-                                    <p className="text-xs text-gray-500 uppercase">Inicio</p>
-                                    <p className="font-semibold">{from ? from.toLocaleDateString('es-AR') : '-'}</p>
+                            <div className="grid grid-cols-2 gap-3">
+                                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Desde
+                                    </p>
+                                    <p className="font-semibold text-slate-900 mt-1 tabular-nums">
+                                        {from ? from.toLocaleDateString("es-AR") : "-"}
+                                    </p>
                                 </div>
-                                <div className="bg-[#131720] p-4 rounded-xl border border-white/5">
-                                    <p className="text-xs text-gray-500 uppercase">Fin</p>
-                                    <p className="font-semibold">{to ? to.toLocaleDateString('es-AR') : '-'}</p>
+                                <div className="bg-slate-50 p-3.5 rounded-xl border border-slate-200">
+                                    <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-500">
+                                        Hasta
+                                    </p>
+                                    <p className="font-semibold text-slate-900 mt-1 tabular-nums">
+                                        {to ? to.toLocaleDateString("es-AR") : "-"}
+                                    </p>
                                 </div>
                             </div>
 
-                            <div className="bg-[#131720] p-4 rounded-xl border border-white/5 flex justify-between items-center">
-                                <span className="text-gray-400 font-medium">Total Días a descontar:</span>
-                                <span className="text-3xl font-black text-[var(--electric-blue)]">{selectedDays}</span>
+                            <div className="bg-blue-50/70 p-4 rounded-xl border border-blue-200/80 flex justify-between items-center">
+                                <div>
+                                    <span className="text-sm font-medium text-slate-800 block">
+                                        Días a descontar
+                                    </span>
+                                    <span className="text-xs text-slate-500">
+                                        {type === "vacaciones" ? "Días corridos" : "Días hábiles"}
+                                    </span>
+                                </div>
+                                <span className="text-3xl font-semibold text-blue-800 tabular-nums">
+                                    {selectedDays}
+                                </span>
                             </div>
-                        </div>
 
-                        <GlowButton type="submit" className="w-full py-4 mt-8" disabled={!from || !to}>
-                            Confirmar Solicitud
-                        </GlowButton>
-                    </form>
+                            <GlowButton
+                                type="submit"
+                                variant="primary"
+                                className="w-full py-2.5 mt-1"
+                                disabled={!from || !to || selectedDays <= 0 || isPending}
+                            >
+                                {isPending ? "Enviando solicitud..." : "Confirmar solicitud"}
+                            </GlowButton>
+                        </form>
+                    </div>
                 </div>
             </main>
         </div>

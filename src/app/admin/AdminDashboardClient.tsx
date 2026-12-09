@@ -1,179 +1,407 @@
 "use client";
 
-import { useState } from "react";
-import { Clock, CheckCircle, XCircle, Search, Download, Filter } from "lucide-react";
+import { useActionState, useState } from "react";
+import {
+    Clock,
+    CheckCircle2,
+    XCircle,
+    Search,
+    Download,
+    Filter,
+    ShieldPlus,
+    UserPlus,
+    Building2,
+    Ban,
+    AlertCircle,
+} from "lucide-react";
 import AdminTabs from "@/components/ui/AdminTabs";
 import EditBalancesModal from "./EditBalancesModal";
-import { toggleAdminRole, updateRequestStatus } from "./actions";
+import CreateVacationModal from "./CreateVacationModal";
+import CreateUserModal from "./CreateUserModal";
+import {
+    createOrganizationAction,
+    inviteAdminAction,
+    inviteEmployeeAction,
+    revokeInvitationAction,
+    toggleAdminRole,
+    toggleUserActiveAction,
+    updateRequestStatus,
+    type ActionFeedback,
+} from "./actions";
 
-type User = any;
-type Request = any;
+export interface SafeAdminUser {
+    id: string;
+    email: string;
+    name: string | null;
+    surname: string | null;
+    position: string | null;
+    join_date: string | null;
+    birthday: string | null;
+    role: string;
+    isActive: boolean;
+    organizationName: string;
+    saldo_dias_corridos: number;
+    saldo_dias_habiles: number;
+}
 
-export default function AdminDashboardClient({ users, requests }: { users: User[], requests: Request[] }) {
+export interface SafeAdminRequest {
+    id: string;
+    requestType: string;
+    daysUsedCorridos: number;
+    daysUsedHabiles: number;
+    status: string;
+    startDate: string;
+    endDate: string;
+    createdAt: string;
+    user: {
+        id: string;
+        email: string;
+        name: string | null;
+        surname: string | null;
+        position: string | null;
+        organizationName: string;
+    };
+}
+
+export interface SafeInvitation {
+    id: string;
+    email: string;
+    role: string;
+    presetName: string | null;
+    presetSurname: string | null;
+    presetPosition: string | null;
+    organizationName: string;
+    invitedByLabel: string;
+    expiresAt: string;
+    usedAt: string | null;
+    revokedAt: string | null;
+    createdAt: string;
+}
+
+export interface SafeOrganization {
+    id: string;
+    name: string;
+    domain: string;
+}
+
+function sanitizeCsvCell(value: unknown): string {
+    const str = String(value ?? "");
+    const safe = /^[=+\-@\t\r]/.test(str) ? `'${str}` : str;
+    return `"${safe.replace(/"/g, '""')}"`;
+}
+
+const initialFeedback: ActionFeedback = {};
+
+export default function AdminDashboardClient({
+    currentUserId,
+    currentUserRole,
+    organizations,
+    users,
+    requests,
+    invitations,
+}: {
+    currentUserId: string;
+    currentUserRole: string;
+    organizations: SafeOrganization[];
+    users: SafeAdminUser[];
+    requests: SafeAdminRequest[];
+    invitations: SafeInvitation[];
+}) {
+    const isSuperAdmin = currentUserRole === "SUPER_ADMIN";
     const [searchTerm, setSearchTerm] = useState("");
     const [statusFilter, setStatusFilter] = useState("ALL");
 
-    // Filtrar usuarios
-    const filteredUsers = users.filter((u: User) => 
-        `${u.name} ${u.surname} ${u.email} ${u.position || ""}`.toLowerCase().includes(searchTerm.toLowerCase())
+    const [orgState, orgAction, orgPending] = useActionState(createOrganizationAction, initialFeedback);
+    const [adminInviteState, adminInviteAction, adminInvitePending] = useActionState(
+        inviteAdminAction,
+        initialFeedback
+    );
+    const [empInviteState, empInviteAction, empInvitePending] = useActionState(
+        inviteEmployeeAction,
+        initialFeedback
     );
 
-    // Filtrar solicitudes
-    const filteredRequests = requests.filter((req: Request) => {
-        const matchSearch = `${req.user.name} ${req.user.surname}`.toLowerCase().includes(searchTerm.toLowerCase());
+    const filteredUsers = users.filter((u) =>
+        `${u.name ?? ""} ${u.surname ?? ""} ${u.email} ${u.position ?? ""} ${u.organizationName}`
+            .toLowerCase()
+            .includes(searchTerm.toLowerCase())
+    );
+
+    const filteredRequests = requests.filter((req) => {
+        const matchSearch = `${req.user.name ?? ""} ${req.user.surname ?? ""} ${req.user.organizationName}`
+            .toLowerCase()
+            .includes(searchTerm.toLowerCase());
         const matchStatus = statusFilter === "ALL" || req.status === statusFilter;
         return matchSearch && matchStatus;
     });
 
-    const exportUsersCsv = () => {
-        const headers = ["Empleado,Email,Cargo,Ingreso,Dias_Corridos,Dias_Especiales,Rol"];
-        const rows = filteredUsers.map((u: User) => 
-            `"${u.name} ${u.surname}","${u.email}","${u.position || ""}","${u.join_date ? new Date(u.join_date).toLocaleDateString('es-AR') : ""}","${u.saldo_dias_corridos}","${u.saldo_dias_habiles}","${u.role}"`
-        );
-        const data = headers.concat(rows).join("\n");
-        const blob = new Blob([data], { type: 'text/csv;charset=utf-8;' });
+    const activeInvitesCount = invitations.filter(
+        (inv) => !inv.usedAt && !inv.revokedAt && new Date(inv.expiresAt) > new Date()
+    ).length;
+
+    const downloadCsv = (filename: string, lines: string[]) => {
+        const blob = new Blob([lines.join("\n")], { type: "text/csv;charset=utf-8;" });
         const url = URL.createObjectURL(blob);
         const link = document.createElement("a");
         link.href = url;
-        link.setAttribute("download", "usuarios_vacaciones.csv");
+        link.setAttribute("download", filename);
         document.body.appendChild(link);
         link.click();
         document.body.removeChild(link);
+        URL.revokeObjectURL(url);
+    };
+
+    const exportUsersCsv = () => {
+        const headers = [
+            "Empleado,Email,Organizacion,Cargo,Ingreso,Dias_Corridos,Dias_Especiales,Rol,Estado",
+        ];
+        const rows = filteredUsers.map((u) =>
+            [
+                `${u.name ?? ""} ${u.surname ?? ""}`.trim(),
+                u.email,
+                u.organizationName,
+                u.position ?? "",
+                u.join_date ? new Date(u.join_date).toLocaleDateString("es-AR") : "",
+                u.saldo_dias_corridos,
+                u.saldo_dias_habiles,
+                u.role,
+                u.isActive ? "ACTIVO" : "INACTIVO",
+            ]
+                .map(sanitizeCsvCell)
+                .join(",")
+        );
+        downloadCsv("usuarios_vacaciones.csv", headers.concat(rows));
     };
 
     const exportRequestsCsv = () => {
-        const headers = ["Empleado,Email,Tipo_Licencia,Dias_Usados,Fecha_Inicio,Fecha_Fin,Estado"];
-        const rows = filteredRequests.map((req: Request) => {
+        const headers = [
+            "Empleado,Email,Organizacion,Tipo_Licencia,Dias_Usados,Fecha_Inicio,Fecha_Fin,Estado",
+        ];
+        const rows = filteredRequests.map((req) => {
             const tipo = req.requestType === "vacaciones" ? "Vacaciones Anuales" : "Licencia Especial";
             const dias = req.requestType === "vacaciones" ? req.daysUsedCorridos : req.daysUsedHabiles;
             const inicio = new Date(req.startDate).toLocaleDateString("es-AR");
             const fin = new Date(req.endDate).toLocaleDateString("es-AR");
-            return `"${req.user.name} ${req.user.surname}","${req.user.email}","${tipo}","${dias}","${inicio}","${fin}","${req.status}"`;
+            return [
+                `${req.user.name ?? ""} ${req.user.surname ?? ""}`.trim(),
+                req.user.email,
+                req.user.organizationName,
+                tipo,
+                dias,
+                inicio,
+                fin,
+                req.status,
+            ]
+                .map(sanitizeCsvCell)
+                .join(",");
         });
-        const data = headers.concat(rows).join("\n");
-        const blob = new Blob([data], { type: 'text/csv;charset=utf-8;' });
-        const url = URL.createObjectURL(blob);
-        const link = document.createElement("a");
-        link.href = url;
-        link.setAttribute("download", "solicitudes_vacaciones.csv");
-        document.body.appendChild(link);
-        link.click();
-        document.body.removeChild(link);
+        downloadCsv("solicitudes_vacaciones.csv", headers.concat(rows));
     };
 
     const usersContent = (
-        <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
-                <h2 className="text-xl font-bold text-[var(--electric-blue)]">Directorio de Usuarios</h2>
-                <div className="flex gap-3 w-full sm:w-auto">
+        <div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
+                <h2 className="text-base font-semibold text-slate-900">Directorio de personal</h2>
+                <div className="flex flex-wrap items-center gap-2.5">
                     <div className="relative flex-1 sm:flex-none sm:w-64">
-                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                        <input 
-                            type="text" 
-                            placeholder="Buscar empleado..." 
+                        <Search
+                            className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                            aria-hidden="true"
+                        />
+                        <input
+                            type="text"
+                            placeholder="Buscar empleado..."
                             value={searchTerm}
-                            onChange={e => setSearchTerm(e.target.value)}
-                            className="w-full bg-[#1A1F2B] text-white border border-white/10 rounded-xl py-2 pl-9 pr-4 text-sm focus:outline-none focus:border-[var(--electric-blue)]/50 transition"
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl py-2 pl-9 pr-3 text-xs focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
                         />
                     </div>
-                    <button 
+                    <CreateUserModal organizations={organizations} isSuperAdmin={isSuperAdmin} />
+                    <button
+                        type="button"
                         onClick={exportUsersCsv}
-                        className="flex items-center gap-2 bg-[var(--electric-blue)]/10 hover:bg-[var(--electric-blue)]/20 text-[var(--electric-blue)] px-4 py-2 rounded-xl text-sm font-bold border border-[var(--electric-blue)]/20 transition whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-300 transition whitespace-nowrap"
                     >
-                        <Download className="w-4 h-4" /> Excel / CSV
+                        <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                        Exportar CSV
                     </button>
                 </div>
             </div>
-            
-            <main className="bg-white/5 border border-white/10 rounded-3xl backdrop-blur-xl overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                        <thead className="bg-[#1A1F2B]/50 border-b border-white/10 text-gray-400 text-sm uppercase tracking-wider">
+
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Tabla de directorio de usuarios"
+                    className="table-wrapper"
+                >
+                    <table className="text-left">
+                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
                             <tr>
-                                <th className="px-6 py-4 font-medium">Empleado</th>
-                                <th className="px-6 py-4 font-medium">Cargo</th>
-                                <th className="px-6 py-4 font-medium flex-nowrap whitespace-nowrap">Ingreso</th>
-                                <th className="px-6 py-4 font-medium text-center">Días Corridos</th>
-                                <th className="px-6 py-4 font-medium text-center">Días Especiales</th>
-                                <th className="px-6 py-4 font-medium">Acciones</th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Empleado
+                                </th>
+                                {isSuperAdmin && (
+                                    <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                        Organización
+                                    </th>
+                                )}
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Cargo
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-5 py-3.5 font-semibold border-b border-slate-200 whitespace-nowrap"
+                                >
+                                    Ingreso
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-5 py-3.5 font-semibold text-center border-b border-slate-200"
+                                >
+                                    Corridos
+                                </th>
+                                <th
+                                    scope="col"
+                                    className="px-5 py-3.5 font-semibold text-center border-b border-slate-200"
+                                >
+                                    Especiales
+                                </th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Acciones
+                                </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/10">
-                            {filteredUsers.map((user: User) => (
-                                <tr key={user.id} className="hover:bg-white/5 transition-colors">
-                                    <td className="px-6 py-4">
-                                        <div className="font-semibold text-white flex items-center gap-2">
-                                            {user.name} {user.surname}
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                            {filteredUsers.map((user) => (
+                                <tr
+                                    key={user.id}
+                                    className={`hover:bg-slate-50/70 transition-colors ${!user.isActive ? "opacity-60" : ""}`}
+                                >
+                                    <td className="px-5 py-4">
+                                        <div className="font-medium text-slate-900 flex items-center gap-2 flex-wrap">
+                                            <span>
+                                                {user.name} {user.surname}
+                                            </span>
+                                            {user.role === "SUPER_ADMIN" && (
+                                                <span className="bg-indigo-50 text-indigo-800 text-[10px] px-2 py-0.5 rounded-md border border-indigo-200 font-semibold">
+                                                    SUPER ADMIN
+                                                </span>
+                                            )}
                                             {user.role === "ADMIN" && (
-                                                <span className="bg-red-500/20 text-red-400 text-[10px] px-2 py-0.5 rounded-full border border-red-500/30 font-bold tracking-wider">ADMIN</span>
+                                                <span className="bg-blue-50 text-blue-800 text-[10px] px-2 py-0.5 rounded-md border border-blue-200 font-semibold">
+                                                    ADMIN
+                                                </span>
+                                            )}
+                                            {!user.isActive && (
+                                                <span className="bg-slate-100 text-slate-600 text-[10px] px-2 py-0.5 rounded-md border border-slate-200 font-semibold">
+                                                    INACTIVO
+                                                </span>
                                             )}
                                         </div>
-                                        <div className="text-sm text-gray-500">{user.email}</div>
+                                        <div className="text-xs text-slate-500 mt-0.5">{user.email}</div>
                                     </td>
-                                    <td className="px-6 py-4 text-gray-300">{user.position || "-"}</td>
-                                    <td className="px-6 py-4 text-gray-300 whitespace-nowrap">
-                                        {user.join_date ? new Date(user.join_date).toLocaleDateString('es-AR') : "-"}
+                                    {isSuperAdmin && (
+                                        <td className="px-5 py-4 text-slate-600 text-xs font-medium">
+                                            {user.organizationName}
+                                        </td>
+                                    )}
+                                    <td className="px-5 py-4 text-slate-600 text-xs">{user.position || "-"}</td>
+                                    <td className="px-5 py-4 text-slate-600 text-xs tabular-nums whitespace-nowrap">
+                                        {user.join_date ? new Date(user.join_date).toLocaleDateString("es-AR") : "-"}
                                     </td>
-                                    <td className="px-6 py-4 text-center">
-                                        <span className="inline-flex items-center justify-center min-w-[3rem] px-3 py-1 bg-[var(--electric-blue)]/10 text-[var(--electric-blue)] border border-[var(--electric-blue)]/20 rounded-lg font-bold">
+                                    <td className="px-5 py-4 text-center">
+                                        <span className="inline-flex items-center justify-center min-w-[2.5rem] px-2.5 py-1 bg-blue-50 text-blue-800 border border-blue-200 rounded-lg text-xs font-semibold tabular-nums">
                                             {user.saldo_dias_corridos}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4 text-center">
-                                        <span className="inline-flex items-center justify-center min-w-[3rem] px-3 py-1 bg-[var(--metallic-blue)]/10 text-[#4a8bd5] border border-[var(--metallic-blue)]/20 rounded-lg font-bold">
+                                    <td className="px-5 py-4 text-center">
+                                        <span className="inline-flex items-center justify-center min-w-[2.5rem] px-2.5 py-1 bg-slate-100 text-slate-800 border border-slate-200 rounded-lg text-xs font-semibold tabular-nums">
                                             {user.saldo_dias_habiles}
                                         </span>
                                     </td>
-                                    <td className="px-6 py-4 flex flex-col gap-2 items-start">
-                                        <EditBalancesModal 
-                                            userId={user.id}
-                                            userName={`${user.name} ${user.surname}`}
-                                            initialCorridos={user.saldo_dias_corridos}
-                                            initialHabiles={user.saldo_dias_habiles}
-                                        />
-                                        <form action={toggleAdminRole.bind(null, user.id, user.role)}>
-                                            <button type="submit" className={`text-sm transition flex items-center gap-1 font-medium ${user.role === 'ADMIN' ? 'text-red-400 hover:text-red-300' : 'text-gray-400 hover:text-white'}`}>
-                                                {user.role === 'ADMIN' ? 'Quitar Admin' : 'Hacer Admin'}
-                                            </button>
-                                        </form>
+                                    <td className="px-5 py-4">
+                                        <div className="flex flex-col gap-1.5 items-start">
+                                            <EditBalancesModal
+                                                userId={user.id}
+                                                userName={`${user.name ?? ""} ${user.surname ?? ""}`.trim()}
+                                                initialCorridos={user.saldo_dias_corridos}
+                                                initialHabiles={user.saldo_dias_habiles}
+                                            />
+                                            {isSuperAdmin &&
+                                                user.id !== currentUserId &&
+                                                user.role !== "SUPER_ADMIN" && (
+                                                    <form action={toggleAdminRole.bind(null, user.id)}>
+                                                        <button
+                                                            type="submit"
+                                                            className="text-xs font-medium text-slate-600 hover:text-slate-900 transition"
+                                                        >
+                                                            {user.role === "ADMIN" ? "Quitar Admin" : "Hacer Admin"}
+                                                        </button>
+                                                    </form>
+                                                )}
+                                            {user.id !== currentUserId &&
+                                                user.role !== "SUPER_ADMIN" &&
+                                                (isSuperAdmin || user.role === "EMPLOYEE") && (
+                                                    <form action={toggleUserActiveAction.bind(null, user.id)}>
+                                                        <button
+                                                            type="submit"
+                                                            className={`text-xs font-medium transition ${
+                                                                user.isActive
+                                                                    ? "text-rose-700 hover:text-rose-900"
+                                                                    : "text-emerald-700 hover:text-emerald-900"
+                                                            }`}
+                                                        >
+                                                            {user.isActive ? "Desactivar" : "Reactivar"}
+                                                        </button>
+                                                    </form>
+                                                )}
+                                        </div>
                                     </td>
                                 </tr>
                             ))}
                             {filteredUsers.length === 0 && (
                                 <tr>
-                                    <td colSpan={6} className="px-6 py-12 text-center text-gray-500">
-                                        No se encontraron resultados para "{searchTerm}".
+                                    <td colSpan={isSuperAdmin ? 7 : 6} className="px-6 py-12 text-center text-slate-500">
+                                        No se encontraron resultados para &quot;{searchTerm}&quot;.
                                     </td>
                                 </tr>
                             )}
                         </tbody>
                     </table>
                 </div>
-            </main>
+            </div>
         </div>
     );
 
     const requestsContent = (
-        <div className="animate-in fade-in slide-in-from-bottom-4 duration-500">
-            <div className="flex flex-col sm:flex-row justify-between items-center mb-6 gap-4">
-                <h2 className="text-xl font-bold text-[var(--metallic-blue)]">Gestión de Solicitudes</h2>
-                <div className="flex flex-wrap gap-3 w-full sm:w-auto">
+        <div>
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between mb-4 gap-3">
+                <h2 className="text-base font-semibold text-slate-900">Gestión de solicitudes</h2>
+                <div className="flex flex-wrap items-center gap-2.5">
                     <div className="relative flex-1 sm:flex-none sm:w-56">
-                        <Search className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                        <input 
-                            type="text" 
-                            placeholder="Buscar empleado..." 
+                        <Search
+                            className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400"
+                            aria-hidden="true"
+                        />
+                        <input
+                            type="text"
+                            placeholder="Buscar empleado..."
                             value={searchTerm}
-                            onChange={e => setSearchTerm(e.target.value)}
-                            className="w-full bg-[#1A1F2B] text-white border border-white/10 rounded-xl py-2 pl-9 pr-4 text-sm focus:outline-none focus:border-[var(--metallic-blue)]/50 transition"
+                            onChange={(e) => setSearchTerm(e.target.value)}
+                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl py-2 pl-9 pr-3 text-xs focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
                         />
                     </div>
                     <div className="relative">
-                        <Filter className="w-4 h-4 absolute left-3 top-1/2 -translate-y-1/2 text-gray-400" />
-                        <select 
+                        <Filter
+                            className="w-3.5 h-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-slate-400 pointer-events-none"
+                            aria-hidden="true"
+                        />
+                        <select
                             value={statusFilter}
-                            onChange={e => setStatusFilter(e.target.value)}
-                            className="bg-[#1A1F2B] text-white border border-white/10 rounded-xl py-2 pl-9 pr-8 text-sm focus:outline-none focus:border-[var(--metallic-blue)]/50 transition appearance-none cursor-pointer"
+                            onChange={(e) => setStatusFilter(e.target.value)}
+                            aria-label="Filtrar por estado"
+                            className="bg-white text-slate-700 border border-slate-300 rounded-xl py-2 pl-8 pr-7 text-xs font-medium focus:outline-none focus:border-blue-600 transition cursor-pointer"
                         >
                             <option value="ALL">Todas</option>
                             <option value="PENDING">Pendientes</option>
@@ -181,77 +409,108 @@ export default function AdminDashboardClient({ users, requests }: { users: User[
                             <option value="REJECTED">Rechazadas</option>
                         </select>
                     </div>
-                    <button 
+                    <CreateVacationModal users={users} isSuperAdmin={isSuperAdmin} />
+                    <button
+                        type="button"
                         onClick={exportRequestsCsv}
-                        className="flex items-center gap-2 bg-[var(--metallic-blue)]/10 hover:bg-[var(--metallic-blue)]/20 text-[#4a8bd5] px-4 py-2 rounded-xl text-sm font-bold border border-[var(--metallic-blue)]/20 transition whitespace-nowrap"
+                        className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-300 transition whitespace-nowrap"
                     >
-                        <Download className="w-4 h-4" /> Excel / CSV
+                        <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
+                        Exportar CSV
                     </button>
                 </div>
             </div>
 
-            <main className="bg-white/5 border border-white/10 rounded-3xl backdrop-blur-xl overflow-hidden shadow-[0_8px_30px_rgba(0,0,0,0.3)]">
-                <div className="overflow-x-auto">
-                    <table className="w-full text-left">
-                        <thead className="bg-[#1A1F2B]/50 border-b border-white/10 text-gray-400 text-sm uppercase tracking-wider">
+            <div className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Tabla de solicitudes de vacaciones"
+                    className="table-wrapper"
+                >
+                    <table className="text-left">
+                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
                             <tr>
-                                <th className="px-6 py-4 font-medium">Empleado</th>
-                                <th className="px-6 py-4 font-medium">Detalle</th>
-                                <th className="px-6 py-4 font-medium">Fechas</th>
-                                <th className="px-6 py-4 font-medium">Estado</th>
-                                <th className="px-6 py-4 font-medium">Acción</th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Empleado
+                                </th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Días
+                                </th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Fechas
+                                </th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Estado
+                                </th>
+                                <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
+                                    Acción
+                                </th>
                             </tr>
                         </thead>
-                        <tbody className="divide-y divide-white/10">
-                            {filteredRequests.map((req: Request) => (
-                                <tr key={req.id} className="hover:bg-white/5 transition-colors">
-                                    <td className="px-6 py-4">
-                                        <div className="font-semibold text-white">
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                            {filteredRequests.map((req) => (
+                                <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
+                                    <td className="px-5 py-4">
+                                        <div className="font-medium text-slate-900">
                                             {req.user.name} {req.user.surname}
                                         </div>
-                                        <div className="text-sm text-gray-500 capitalize">{req.requestType === "vacaciones" ? "Vacaciones Anuales" : "Licencia Especial"}</div>
-                                    </td>
-                                    <td className="px-6 py-4">
-                                        <div className="text-gray-300 font-medium whitespace-nowrap">
-                                            {req.requestType === "vacaciones" ? (
-                                                <span className="text-[var(--electric-blue)]">{req.daysUsedCorridos} Corridos</span>
-                                            ) : (
-                                                <span className="text-[var(--metallic-blue)]">{req.daysUsedHabiles} Especiales</span>
-                                            )}
+                                        <div className="text-xs text-slate-500 mt-0.5">
+                                            {req.requestType === "vacaciones"
+                                                ? "Vacaciones anuales"
+                                                : "Licencia especial"}
+                                            {isSuperAdmin ? ` · ${req.user.organizationName}` : ""}
                                         </div>
                                     </td>
-                                    <td className="px-6 py-4 text-gray-300 text-sm whitespace-nowrap">
-                                        {new Date(req.startDate).toLocaleDateString("es-AR")} - {new Date(req.endDate).toLocaleDateString("es-AR")}
+                                    <td className="px-5 py-4 font-semibold text-xs tabular-nums whitespace-nowrap">
+                                        {req.requestType === "vacaciones" ? (
+                                            <span className="text-blue-700">{req.daysUsedCorridos} corridos</span>
+                                        ) : (
+                                            <span className="text-slate-700">{req.daysUsedHabiles} hábiles</span>
+                                        )}
                                     </td>
-                                    <td className="px-6 py-4">
+                                    <td className="px-5 py-4 text-slate-600 text-xs tabular-nums whitespace-nowrap">
+                                        {new Date(req.startDate).toLocaleDateString("es-AR")} –{" "}
+                                        {new Date(req.endDate).toLocaleDateString("es-AR")}
+                                    </td>
+                                    <td className="px-5 py-4">
                                         {req.status === "PENDING" && (
-                                            <span className="inline-flex items-center gap-1 text-yellow-500 bg-yellow-500/10 px-3 py-1 rounded-full text-xs font-bold border border-yellow-500/20">
-                                                <Clock className="w-3 h-3" /> PENDIENTE
+                                            <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-amber-200">
+                                                <Clock className="w-3 h-3" aria-hidden="true" />
+                                                Pendiente
                                             </span>
                                         )}
                                         {req.status === "APPROVED" && (
-                                            <span className="inline-flex items-center gap-1 text-green-500 bg-green-500/10 px-3 py-1 rounded-full text-xs font-bold border border-green-500/20">
-                                                <CheckCircle className="w-3 h-3" /> APROBADA
+                                            <span className="inline-flex items-center gap-1 text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-emerald-200">
+                                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                                Aprobada
                                             </span>
                                         )}
                                         {req.status === "REJECTED" && (
-                                            <span className="inline-flex items-center gap-1 text-red-500 bg-red-500/10 px-3 py-1 rounded-full text-xs font-bold border border-red-500/20">
-                                                <XCircle className="w-3 h-3" /> RECHAZADA
+                                            <span className="inline-flex items-center gap-1 text-rose-800 bg-rose-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-rose-200">
+                                                <XCircle className="w-3 h-3" aria-hidden="true" />
+                                                Rechazada
                                             </span>
                                         )}
                                     </td>
-                                    <td className="px-6 py-4">
-                                        <div className="flex items-center gap-3">
+                                    <td className="px-5 py-4">
+                                        <div className="flex items-center gap-2">
                                             {req.status !== "APPROVED" && (
                                                 <form action={updateRequestStatus.bind(null, req.id, "APPROVED")}>
-                                                    <button type="submit" className="text-green-400 hover:text-green-300 transition-colors bg-green-500/10 hover:bg-green-500/20 px-3 py-1.5 rounded-lg text-sm font-medium border border-green-500/20">
+                                                    <button
+                                                        type="submit"
+                                                        className="text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-xs font-medium border border-emerald-200 transition"
+                                                    >
                                                         Aprobar
                                                     </button>
                                                 </form>
                                             )}
                                             {req.status !== "REJECTED" && (
                                                 <form action={updateRequestStatus.bind(null, req.id, "REJECTED")}>
-                                                    <button type="submit" className="text-red-400 hover:text-red-300 transition-colors bg-red-500/10 hover:bg-red-500/20 px-3 py-1.5 rounded-lg text-sm font-medium border border-red-500/20">
+                                                    <button
+                                                        type="submit"
+                                                        className="text-rose-800 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg text-xs font-medium border border-rose-200 transition"
+                                                    >
                                                         Rechazar
                                                     </button>
                                                 </form>
@@ -262,7 +521,7 @@ export default function AdminDashboardClient({ users, requests }: { users: User[
                             ))}
                             {filteredRequests.length === 0 && (
                                 <tr>
-                                    <td colSpan={5} className="px-6 py-12 text-center text-gray-500">
+                                    <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
                                         No se encontraron resultados.
                                     </td>
                                 </tr>
@@ -270,16 +529,392 @@ export default function AdminDashboardClient({ users, requests }: { users: User[
                         </tbody>
                     </table>
                 </div>
-            </main>
+            </div>
+        </div>
+    );
+
+    const invitationsContent = (
+        <div className="space-y-6">
+            <div className={`grid grid-cols-1 ${isSuperAdmin ? "lg:grid-cols-2" : ""} gap-6`}>
+                {isSuperAdmin && (
+                    <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                        <div className="flex items-center gap-2.5 mb-1">
+                            <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center">
+                                <ShieldPlus className="w-4 h-4 text-indigo-700" aria-hidden="true" />
+                            </div>
+                            <h2 className="text-base font-semibold text-slate-900">
+                                Invitar Administrador (ADMIN)
+                            </h2>
+                        </div>
+                        <p className="text-xs text-slate-500 mb-5">
+                            Exclusivo Super Admin. Envía un enlace de activación válido por 48h para asignar un administrador a una organización.
+                        </p>
+
+                        {adminInviteState.error && (
+                            <div
+                                role="alert"
+                                className="flex items-start gap-2 p-3 mb-4 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
+                            >
+                                <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                <span>{adminInviteState.error}</span>
+                            </div>
+                        )}
+                        {adminInviteState.success && (
+                            <div
+                                role="status"
+                                className="flex items-start gap-2 p-3 mb-4 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl break-all"
+                            >
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                <div>
+                                    <p>{adminInviteState.success}</p>
+                                    {adminInviteState.devInviteUrl && (
+                                        <p className="mt-1.5 text-blue-700 font-medium">
+                                            [DEV] Link de activación: {adminInviteState.devInviteUrl}
+                                        </p>
+                                    )}
+                                </div>
+                            </div>
+                        )}
+
+                        <form action={adminInviteAction} className="space-y-3">
+                            <div>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">
+                                    Organización
+                                </label>
+                                <select
+                                    name="organizationId"
+                                    required
+                                    className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                                >
+                                    <option value="">Selecciona organización...</option>
+                                    {organizations.map((org) => (
+                                        <option key={org.id} value={org.id}>
+                                            {org.name} ({org.domain})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                            <div>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">
+                                    Correo del Administrador
+                                </label>
+                                <input
+                                    type="email"
+                                    name="email"
+                                    required
+                                    placeholder="admin@empresa.com"
+                                    className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                                />
+                            </div>
+                            <div className="grid grid-cols-2 gap-3">
+                                <input
+                                    type="text"
+                                    name="presetName"
+                                    placeholder="Nombre (opcional)"
+                                    maxLength={80}
+                                    className="bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                                />
+                                <input
+                                    type="text"
+                                    name="presetSurname"
+                                    placeholder="Apellido (opcional)"
+                                    maxLength={80}
+                                    className="bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                                />
+                            </div>
+                            <button
+                                type="submit"
+                                disabled={adminInvitePending}
+                                className="w-full py-2.5 px-4 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium text-sm transition disabled:opacity-50"
+                            >
+                                {adminInvitePending ? "Enviando invitación..." : "Enviar invitación de ADMIN"}
+                            </button>
+                        </form>
+                    </section>
+                )}
+
+                <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center gap-2.5 mb-1">
+                        <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center">
+                            <UserPlus className="w-4 h-4 text-blue-700" aria-hidden="true" />
+                        </div>
+                        <h2 className="text-base font-semibold text-slate-900">
+                            Invitar Colaborador (EMPLOYEE)
+                        </h2>
+                    </div>
+                    <p className="text-xs text-slate-500 mb-5">
+                        Envía un enlace seguro (válido 48h) para que el colaborador active su cuenta y complete su perfil.
+                    </p>
+
+                    {empInviteState.error && (
+                        <div
+                            role="alert"
+                            className="flex items-start gap-2 p-3 mb-4 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
+                        >
+                            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{empInviteState.error}</span>
+                        </div>
+                    )}
+                    {empInviteState.success && (
+                        <div
+                            role="status"
+                            className="flex items-start gap-2 p-3 mb-4 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl break-all"
+                        >
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <div>
+                                <p>{empInviteState.success}</p>
+                                {empInviteState.devInviteUrl && (
+                                    <p className="mt-1.5 text-blue-700 font-medium">
+                                        [DEV] Link de activación: {empInviteState.devInviteUrl}
+                                    </p>
+                                )}
+                            </div>
+                        </div>
+                    )}
+
+                    <form action={empInviteAction} className="space-y-3">
+                        {isSuperAdmin && (
+                            <div>
+                                <label className="block text-xs font-medium text-slate-700 mb-1">
+                                    Organización
+                                </label>
+                                <select
+                                    name="organizationId"
+                                    required
+                                    className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                                >
+                                    {organizations.map((org) => (
+                                        <option key={org.id} value={org.id}>
+                                            {org.name} ({org.domain})
+                                        </option>
+                                    ))}
+                                </select>
+                            </div>
+                        )}
+                        <div>
+                            <label className="block text-xs font-medium text-slate-700 mb-1">
+                                Correo corporativo
+                            </label>
+                            <input
+                                type="email"
+                                name="email"
+                                required
+                                placeholder="colaborador@empresa.com"
+                                className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15"
+                            />
+                        </div>
+                        <div className="grid grid-cols-2 gap-3">
+                            <input
+                                type="text"
+                                name="presetName"
+                                placeholder="Nombre (opcional)"
+                                maxLength={80}
+                                className="bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                            />
+                            <input
+                                type="text"
+                                name="presetSurname"
+                                placeholder="Apellido (opcional)"
+                                maxLength={80}
+                                className="bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                            />
+                        </div>
+                        <input
+                            type="text"
+                            name="presetPosition"
+                            placeholder="Cargo / Puesto (opcional)"
+                            maxLength={100}
+                            className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                        />
+                        <button
+                            type="submit"
+                            disabled={empInvitePending}
+                            className="w-full py-2.5 px-4 rounded-xl bg-blue-700 hover:bg-blue-800 text-white font-medium text-sm transition disabled:opacity-50"
+                        >
+                            {empInvitePending ? "Enviando invitación..." : "Enviar invitación"}
+                        </button>
+                    </form>
+                </section>
+            </div>
+
+            {isSuperAdmin && (
+                <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                    <div className="flex items-center gap-2.5 mb-4">
+                        <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center">
+                            <Building2 className="w-4 h-4 text-slate-700" aria-hidden="true" />
+                        </div>
+                        <div>
+                            <h3 className="text-base font-semibold text-slate-900">Nueva Organización</h3>
+                            <p className="text-xs text-slate-500">
+                                Registra una empresa antes de invitar a sus administradores.
+                            </p>
+                        </div>
+                    </div>
+
+                    {orgState.error && (
+                        <div
+                            role="alert"
+                            className="flex items-start gap-2 p-3 mb-4 text-xs text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
+                        >
+                            <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{orgState.error}</span>
+                        </div>
+                    )}
+                    {orgState.success && (
+                        <div
+                            role="status"
+                            className="flex items-start gap-2 p-3 mb-4 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl"
+                        >
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <span>{orgState.success}</span>
+                        </div>
+                    )}
+
+                    <form action={orgAction} className="flex flex-col sm:flex-row gap-3">
+                        <input
+                            type="text"
+                            name="name"
+                            required
+                            placeholder="Nombre de la empresa (ej: Master Broker)"
+                            maxLength={80}
+                            className="flex-1 bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                        />
+                        <input
+                            type="text"
+                            name="domain"
+                            required
+                            placeholder="Dominio (ej: masterbroker.com.ar)"
+                            maxLength={120}
+                            className="flex-1 bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600"
+                        />
+                        <button
+                            type="submit"
+                            disabled={orgPending}
+                            className="px-5 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white font-medium text-sm transition disabled:opacity-50 whitespace-nowrap"
+                        >
+                            {orgPending ? "Creando..." : "Crear organización"}
+                        </button>
+                    </form>
+                </section>
+            )}
+
+            <section className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                <div className="px-5 py-4 border-b border-slate-200 flex justify-between items-center">
+                    <h3 className="text-sm font-semibold text-slate-900">Historial de invitaciones</h3>
+                    <span className="text-xs text-slate-500 tabular-nums">{activeInvitesCount} activa(s)</span>
+                </div>
+                <div
+                    tabIndex={0}
+                    role="region"
+                    aria-label="Tabla de invitaciones emitidas"
+                    className="table-wrapper"
+                >
+                    <table className="text-left">
+                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
+                            <tr>
+                                <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
+                                    Invitado
+                                </th>
+                                <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
+                                    Rol
+                                </th>
+                                {isSuperAdmin && (
+                                    <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
+                                        Organización
+                                    </th>
+                                )}
+                                <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
+                                    Estado
+                                </th>
+                                <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
+                                    Expira
+                                </th>
+                                <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
+                                    Acción
+                                </th>
+                            </tr>
+                        </thead>
+                        <tbody className="divide-y divide-slate-100 text-sm">
+                            {invitations.map((inv) => {
+                                const isExpired = new Date(inv.expiresAt) <= new Date();
+                                const isPending = !inv.usedAt && !inv.revokedAt && !isExpired;
+
+                                return (
+                                    <tr key={inv.id} className="hover:bg-slate-50/70 transition-colors">
+                                        <td className="px-5 py-4">
+                                            <div className="font-medium text-slate-900">{inv.email}</div>
+                                            <div className="text-xs text-slate-500">Por: {inv.invitedByLabel}</div>
+                                        </td>
+                                        <td className="px-5 py-4">
+                                            <span
+                                                className={`text-[11px] font-semibold px-2.5 py-0.5 rounded-md border ${
+                                                    inv.role === "ADMIN"
+                                                        ? "bg-indigo-50 text-indigo-800 border-indigo-200"
+                                                        : "bg-blue-50 text-blue-800 border-blue-200"
+                                                }`}
+                                            >
+                                                {inv.role}
+                                            </span>
+                                        </td>
+                                        {isSuperAdmin && (
+                                            <td className="px-5 py-4 text-slate-600 text-xs font-medium">
+                                                {inv.organizationName}
+                                            </td>
+                                        )}
+                                        <td className="px-5 py-4 text-xs font-semibold">
+                                            {inv.usedAt ? (
+                                                <span className="text-emerald-700">Activada</span>
+                                            ) : inv.revokedAt ? (
+                                                <span className="text-rose-700">Revocada</span>
+                                            ) : isExpired ? (
+                                                <span className="text-slate-500">Expirada</span>
+                                            ) : (
+                                                <span className="text-amber-700">Pendiente</span>
+                                            )}
+                                        </td>
+                                        <td className="px-5 py-4 text-slate-500 text-xs tabular-nums whitespace-nowrap">
+                                            {new Date(inv.expiresAt).toLocaleString("es-AR")}
+                                        </td>
+                                        <td className="px-5 py-4">
+                                            {isPending ? (
+                                                <form action={revokeInvitationAction.bind(null, inv.id)}>
+                                                    <button
+                                                        type="submit"
+                                                        className="inline-flex items-center gap-1 text-xs text-rose-800 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg border border-rose-200 font-medium transition"
+                                                    >
+                                                        <Ban className="w-3.5 h-3.5" aria-hidden="true" />
+                                                        Revocar
+                                                    </button>
+                                                </form>
+                                            ) : (
+                                                <span className="text-xs text-slate-400">-</span>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
+                            {invitations.length === 0 && (
+                                <tr>
+                                    <td colSpan={isSuperAdmin ? 6 : 5} className="px-6 py-10 text-center text-slate-500">
+                                        Todavía no se enviaron invitaciones.
+                                    </td>
+                                </tr>
+                            )}
+                        </tbody>
+                    </table>
+                </div>
+            </section>
         </div>
     );
 
     return (
-        <AdminTabs 
+        <AdminTabs
             usersCount={filteredUsers.length}
-            pendingCount={filteredRequests.filter((r: Request) => r.status === "PENDING").length}
+            pendingCount={filteredRequests.filter((r) => r.status === "PENDING").length}
+            activeInvitesCount={activeInvitesCount}
             usersContent={usersContent}
             requestsContent={requestsContent}
+            invitationsContent={invitationsContent}
         />
     );
 }

@@ -24,14 +24,18 @@
 .DS_Store
 *.pem
 
-# debug
+# debug & local db files
 npm-debug.log*
 yarn-debug.log*
 yarn-error.log*
 .pnpm-debug.log*
+*.log
+*.db
+*.sqlite*
 
 # env files (can opt-in for committing if needed)
 .env*
+!.env.example
 
 # vercel
 .vercel

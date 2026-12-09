@@ -1,87 +1,97 @@
 "use client";
 
 import { useState } from "react";
-import { Users, FileText, Clock } from "lucide-react";
+import { Users, FileText, UserPlus } from "lucide-react";
 
 interface AdminTabsProps {
     usersContent: React.ReactNode;
     requestsContent: React.ReactNode;
+    invitationsContent: React.ReactNode;
     usersCount: number;
     pendingCount: number;
+    activeInvitesCount: number;
 }
 
-export default function AdminTabs({ 
-    usersContent, 
+export default function AdminTabs({
+    usersContent,
     requestsContent,
+    invitationsContent,
     usersCount,
-    pendingCount
+    pendingCount,
+    activeInvitesCount,
 }: AdminTabsProps) {
-    const [active, setActive] = useState<"users" | "requests">("users");
+    const [active, setActive] = useState<"users" | "requests" | "invitations">("users");
 
     return (
         <div className="w-full">
-            {/* Nav Tabs */}
-            <div className="flex flex-col sm:flex-row gap-4 mb-8">
-                <button 
+            <div
+                role="tablist"
+                aria-label="Secciones de administración"
+                className="flex items-center gap-1 border-b border-slate-200 mb-6 overflow-x-auto"
+            >
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active === "users"}
                     onClick={() => setActive("users")}
-                    className={`flex-1 flex items-center justify-center gap-3 px-6 py-4 rounded-2xl font-bold transition-all duration-300 ${
-                        active === "users" 
-                        ? "bg-[var(--electric-blue)]/10 text-[var(--electric-blue)] border border-[var(--electric-blue)]/30 shadow-[0_0_20px_rgba(0,195,255,0.15)]" 
-                        : "bg-white/5 text-gray-400 border border-white/5 hover:bg-white/10 hover:text-white"
+                    className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+                        active === "users"
+                            ? "border-blue-700 text-blue-700"
+                            : "border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300"
                     }`}
                 >
-                    <Users className="w-5 h-5" />
-                    Directorio de Usuarios
-                    <span className={`px-2.5 py-1 rounded-full text-xs font-black ${
-                        active === "users" 
-                        ? "bg-[var(--electric-blue)]/20 text-[var(--electric-blue)]" 
-                        : "bg-white/10 text-gray-400"
-                    }`}>
+                    <Users className="w-4 h-4" aria-hidden="true" />
+                    Directorio
+                    <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-700 tabular-nums">
                         {usersCount}
                     </span>
                 </button>
-                <button 
+
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active === "requests"}
                     onClick={() => setActive("requests")}
-                    className={`flex-1 flex items-center justify-center gap-3 px-6 py-4 rounded-2xl font-bold transition-all duration-300 relative ${
-                        active === "requests" 
-                        ? "bg-[var(--metallic-blue)]/10 text-[#4a8bd5] border border-[var(--metallic-blue)]/30 shadow-[0_0_20px_rgba(74,139,213,0.15)]" 
-                        : "bg-white/5 text-gray-400 border border-white/5 hover:bg-white/10 hover:text-white"
+                    className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+                        active === "requests"
+                            ? "border-blue-700 text-blue-700"
+                            : "border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300"
                     }`}
                 >
-                    <FileText className="w-5 h-5" />
-                    Gestión de Solicitudes
-                    
-                    {/* Indicador de Pendientes en la Pestaña */}
+                    <FileText className="w-4 h-4" aria-hidden="true" />
+                    Solicitudes
                     {pendingCount > 0 && (
-                        <span className={`flex items-center gap-1 px-2.5 py-1 rounded-full text-xs font-black ml-2 ${
-                            active === "requests" 
-                            ? "bg-yellow-500/20 text-yellow-500" 
-                            : "bg-yellow-500/10 text-yellow-500"
-                        }`}>
-                            <Clock className="w-3 h-3" />
-                            {pendingCount} Pendientes
+                        <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 tabular-nums">
+                            {pendingCount} pend.
                         </span>
                     )}
+                </button>
 
-                    {pendingCount > 0 && active !== "requests" && (
-                        <div className="absolute top-0 right-0 -mt-2 -mr-2">
-                             <span className="relative flex h-4 w-4">
-                                <span className="animate-ping absolute inline-flex h-full w-full rounded-full bg-yellow-400 opacity-75"></span>
-                                <span className="relative inline-flex rounded-full h-4 w-4 bg-yellow-500"></span>
-                            </span>
-                        </div>
+                <button
+                    type="button"
+                    role="tab"
+                    aria-selected={active === "invitations"}
+                    onClick={() => setActive("invitations")}
+                    className={`inline-flex items-center gap-2 px-4 py-3 text-sm font-medium border-b-2 transition whitespace-nowrap ${
+                        active === "invitations"
+                            ? "border-blue-700 text-blue-700"
+                            : "border-transparent text-slate-600 hover:text-slate-900 hover:border-slate-300"
+                    }`}
+                >
+                    <UserPlus className="w-4 h-4" aria-hidden="true" />
+                    Invitaciones y Organizaciones
+                    {activeInvitesCount > 0 && (
+                        <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900 tabular-nums">
+                            {activeInvitesCount}
+                        </span>
                     )}
                 </button>
             </div>
 
-            {/* Content Area */}
-            <div className="w-full relative min-h-[500px]">
-                <div className={`transition-all duration-300 ${active === "users" ? "opacity-100 translate-y-0 relative z-10" : "opacity-0 translate-y-4 absolute top-0 left-0 w-full pointer-events-none -z-10"}`}>
-                    {usersContent}
-                </div>
-                <div className={`transition-all duration-300 ${active === "requests" ? "opacity-100 translate-y-0 relative z-10" : "opacity-0 translate-y-4 absolute top-0 left-0 w-full pointer-events-none -z-10"}`}>
-                    {requestsContent}
-                </div>
+            <div className="w-full">
+                {active === "users" && usersContent}
+                {active === "requests" && requestsContent}
+                {active === "invitations" && invitationsContent}
             </div>
         </div>
     );

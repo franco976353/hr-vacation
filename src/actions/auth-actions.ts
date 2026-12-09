@@ -1,20 +1,91 @@
-"use server"
+"use server";
 
 import { signIn } from "@/auth";
 import { prisma } from "@/lib/prisma";
 import bcrypt from "bcryptjs";
 import { AuthError } from "next-auth";
-import crypto from 'crypto';
+import crypto from "crypto";
+import { z } from "zod";
 import { sendPasswordResetEmail } from "@/lib/mail";
+import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
+import { verifyTurnstileToken } from "@/lib/security/turnstile";
+
+const BCRYPT_ROUNDS = 12;
+
+const emailSchema = z
+    .string()
+    .trim()
+    .toLowerCase()
+    .email("Ingresa un correo electrónico válido.")
+    .max(254, "Correo electrónico demasiado largo.");
+
+const passwordSchema = z
+    .string()
+    .min(12, "La contraseña debe tener al menos 12 caracteres.")
+    .max(128, "La contraseña no puede superar 128 caracteres.")
+    .regex(/[a-z]/, "La contraseña debe incluir al menos una letra minúscula.")
+    .regex(/[A-Z]/, "La contraseña debe incluir al menos una letra mayúscula.")
+    .regex(/\d/, "La contraseña debe incluir al menos un número.");
+
+const acceptInviteSchema = z.object({
+    token: z.string().trim().regex(/^[a-f0-9]{64}$/i, "Enlace de invitación inválido."),
+    name: z.string().trim().min(1, "El nombre es obligatorio.").max(80),
+    surname: z.string().trim().min(1, "El apellido es obligatorio.").max(80),
+    password: passwordSchema,
+});
+
+function sha256Hex(raw: string): string {
+    return crypto.createHash("sha256").update(raw).digest("hex");
+}
 
 export async function loginAction(formData: FormData) {
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
+    const ip = await getClientIp();
+
+    // Rate limiting por IP en login: máx 10 intentos por 15 minutos
+    const ipLimit = await checkRateLimit(`login:ip:${ip}`, 10, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+        return {
+            error: `Demasiados intentos. Intenta nuevamente en ${Math.ceil(ipLimit.retryAfterSec / 60)} minuto(s).`,
+        };
+    }
+
+    const turnstile = await verifyTurnstileToken(formData.get("cf-turnstile-response"), ip);
+    if (!turnstile.ok) {
+        return { error: turnstile.error || "Verificación anti-bot fallida." };
+    }
+
+    const parsedEmail = emailSchema.safeParse(formData.get("email"));
+    const rawPassword = formData.get("password");
+
+    if (!parsedEmail.success || typeof rawPassword !== "string" || !rawPassword || rawPassword.length > 128) {
+        return { error: "Credenciales inválidas." };
+    }
+
+    const email = parsedEmail.data;
+
+    // Rate limiting adicional por cuenta (15 intentos / 15 min)
+    const acctLimit = await checkRateLimit(`login:email:${sha256Hex(email)}`, 15, 15 * 60 * 1000);
+    if (!acctLimit.allowed) {
+        return {
+            error: "Demasiados intentos para esta cuenta. Intenta más tarde.",
+        };
+    }
+
+    // Verificar si la cuenta está bloqueada temporalmente (sin revelar si existe)
+    const accountState = await prisma.user.findUnique({
+        where: { email },
+        select: { lockoutUntil: true },
+    });
+    if (accountState?.lockoutUntil && accountState.lockoutUntil > new Date()) {
+        return {
+            error: "Cuenta bloqueada temporalmente por múltiples intentos fallidos. Intenta más tarde.",
+        };
+    }
 
     try {
         await signIn("credentials", {
             email,
-            password,
+            password: rawPassword,
             redirect: false,
         });
         return { success: true };
@@ -31,121 +102,258 @@ export async function loginAction(formData: FormData) {
     }
 }
 
-export async function registerAction(formData: FormData) {
-    const email = formData.get("email") as string;
-    const password = formData.get("password") as string;
-    const name = formData.get("name") as string;
-    const surname = formData.get("surname") as string;
+/**
+ * El autoregistro público está deshabilitado por diseño (solo acceso por invitación).
+ */
+export async function registerAction() {
+    return {
+        error: "El registro público está deshabilitado. Solicita una invitación a tu administrador.",
+    };
+}
 
-    if (!email || !password || !name) {
-        return { error: "Faltan campos obligatorios." };
+export async function acceptInvitationAction(formData: FormData) {
+    const ip = await getClientIp();
+
+    const ipLimit = await checkRateLimit(`accept-invite:ip:${ip}`, 10, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+        return { error: "Demasiados intentos. Intenta nuevamente en unos minutos." };
     }
 
+    const turnstile = await verifyTurnstileToken(formData.get("cf-turnstile-response"), ip);
+    if (!turnstile.ok) {
+        return { error: turnstile.error || "Verificación anti-bot fallida." };
+    }
+
+    const parsed = acceptInviteSchema.safeParse({
+        token: formData.get("token"),
+        name: formData.get("name"),
+        surname: formData.get("surname"),
+        password: formData.get("password"),
+    });
+
+    if (!parsed.success) {
+        return { error: parsed.error.issues[0]?.message || "Datos inválidos." };
+    }
+
+    const { token, name, surname, password } = parsed.data;
+    const tokenHash = sha256Hex(token);
+    const now = new Date();
+
     try {
-        const domain = email.split("@")[1];
-        if (!domain) {
-            return { error: "Email inválido." };
-        }
+        const hashedPassword = await bcrypt.hash(password, BCRYPT_ROUNDS);
 
-        const existingUser = await prisma.user.findUnique({ where: { email } });
-        if (existingUser) {
-            return { error: "El email ya está registrado." };
-        }
-
-        // Buscar si existe la organización con ese dominio, si no, crearla
-        let org = await prisma.organization.findUnique({ where: { domain } });
-        if (!org) {
-            org = await prisma.organization.create({
-                data: {
-                    name: domain.split(".")[0].toUpperCase(),
-                    domain
-                }
+        const result = await prisma.$transaction(async (tx) => {
+            const invitation = await tx.invitation.findFirst({
+                where: {
+                    tokenHash,
+                    usedAt: null,
+                    revokedAt: null,
+                    expiresAt: { gt: now },
+                },
+                select: {
+                    id: true,
+                    email: true,
+                    role: true,
+                    organizationId: true,
+                    presetPosition: true,
+                },
             });
-        }
 
-        const hashedPassword = await bcrypt.hash(password, 10);
-
-        await prisma.user.create({
-            data: {
-                email,
-                name,
-                surname,
-                password: hashedPassword,
-                organizationId: org.id,
+            if (!invitation) {
+                return { ok: false as const, error: "La invitación es inválida, fue revocada o ha expirado." };
             }
+
+            // Defensa adicional: una invitación jamás puede otorgar SUPER_ADMIN
+            const assignedRole = invitation.role === "ADMIN" ? "ADMIN" : "EMPLOYEE";
+
+            const existingUser = await tx.user.findUnique({
+                where: { email: invitation.email },
+                select: { id: true },
+            });
+            if (existingUser) {
+                return { ok: false as const, error: "Esta cuenta ya se encuentra activa. Inicia sesión." };
+            }
+
+            // Marcar atómicamente como usada (previene doble uso por race condition)
+            const claimed = await tx.invitation.updateMany({
+                where: {
+                    id: invitation.id,
+                    usedAt: null,
+                    revokedAt: null,
+                },
+                data: { usedAt: now },
+            });
+
+            if (claimed.count !== 1) {
+                return { ok: false as const, error: "Esta invitación ya fue utilizada." };
+            }
+
+            const createdUser = await tx.user.create({
+                data: {
+                    email: invitation.email,
+                    name,
+                    surname,
+                    position: invitation.presetPosition,
+                    password: hashedPassword,
+                    role: assignedRole,
+                    isActive: true,
+                    tokenVersion: 0,
+                    organizationId: invitation.organizationId,
+                },
+                select: { id: true, role: true, organizationId: true },
+            });
+
+            return { ok: true as const, user: createdUser };
         });
 
-        // Intentar loguear automáticamente después de crear (opcional)
-        // Pero aquí requeriremos que inicien sesión
-        return { success: "Usuario registrado exitosamente." };
+        if (!result.ok) {
+            return { error: result.error };
+        }
+
+        console.info("[SECURITY] Invitación aceptada y cuenta activada", {
+            userId: result.user.id,
+            role: result.user.role,
+            organizationId: result.user.organizationId,
+            timestamp: new Date().toISOString(),
+        });
+
+        return { success: "Cuenta activada correctamente. Ya puedes iniciar sesión." };
     } catch (error) {
-        console.error("Error registering:", error);
-        return { error: "Ocurrió un error al registrar el usuario." };
+        console.error(
+            "[SECURITY] Error en acceptInvitationAction:",
+            error instanceof Error ? error.name : "UnknownError"
+        );
+        return { error: "No se pudo activar tu cuenta. Intenta nuevamente." };
     }
 }
 
 export async function forgotPasswordAction(formData: FormData) {
-    const email = formData.get("email") as string;
-    if (!email) return { error: "Se requiere un email." };
+    const ip = await getClientIp();
+
+    const ipLimit = await checkRateLimit(`forgot:ip:${ip}`, 5, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+        return { error: "Demasiadas solicitudes. Intenta nuevamente en unos minutos." };
+    }
+
+    const turnstile = await verifyTurnstileToken(formData.get("cf-turnstile-response"), ip);
+    if (!turnstile.ok) {
+        return { error: turnstile.error || "Verificación anti-bot fallida." };
+    }
+
+    const parsedEmail = emailSchema.safeParse(formData.get("email"));
+    if (!parsedEmail.success) {
+        return { error: "Se requiere un email válido." };
+    }
+
+    const email = parsedEmail.data;
+    const genericSuccess =
+        "Si el correo está en nuestro sistema, te enviaremos un link para restablecer la contraseña.";
+
+    const emailLimit = await checkRateLimit(`forgot:email:${sha256Hex(email)}`, 3, 15 * 60 * 1000);
+    if (!emailLimit.allowed) {
+        return { success: genericSuccess };
+    }
 
     try {
-        const user = await prisma.user.findUnique({ where: { email } });
-        if (!user) {
-            // Decimos que todo salió bien por seguridad (para no revelar qué emails están registrados)
-            return { success: "Si el correo está en nuestro sistema, te enviaremos un link para restablecer la contraseña." };
+        const user = await prisma.user.findUnique({
+            where: { email },
+            select: { id: true, email: true, isActive: true },
+        });
+        if (!user || !user.isActive) {
+            return { success: genericSuccess };
         }
 
-        const resetToken = crypto.randomBytes(32).toString('hex');
-        const resetTokenExpiry = new Date(Date.now() + 3600000); // 1 hora de validez
+        const rawToken = crypto.randomBytes(32).toString("hex");
+        const hashedToken = sha256Hex(rawToken);
+        const resetTokenExpiry = new Date(Date.now() + 3600000); // 1 hora
 
         await prisma.user.update({
-            where: { email },
+            where: { id: user.id },
             data: {
-                resetToken,
-                resetTokenExpiry
-            }
+                resetToken: hashedToken,
+                resetTokenExpiry,
+            },
         });
 
-        await sendPasswordResetEmail(user.email, resetToken);
+        await sendPasswordResetEmail(user.email, rawToken);
 
-        return { success: "Si el correo está en nuestro sistema, te enviaremos un link para restablecer la contraseña." };
-    } catch (err) {
-        console.error(err);
+        return { success: genericSuccess };
+    } catch (error) {
+        console.error(
+            "[SECURITY] Error en forgotPasswordAction:",
+            error instanceof Error ? error.name : "UnknownError"
+        );
         return { error: "Hubo un problema al procesar la solicitud." };
     }
 }
 
 export async function resetPasswordAction(formData: FormData) {
-    const token = formData.get("token") as string;
-    const password = formData.get("password") as string;
+    const ip = await getClientIp();
 
-    if (!token || !password) return { error: "Falta el token o la nueva contraseña." };
+    const ipLimit = await checkRateLimit(`reset:ip:${ip}`, 10, 15 * 60 * 1000);
+    if (!ipLimit.allowed) {
+        return { error: "Demasiados intentos. Intenta nuevamente más tarde." };
+    }
+
+    const turnstile = await verifyTurnstileToken(formData.get("cf-turnstile-response"), ip);
+    if (!turnstile.ok) {
+        return { error: turnstile.error || "Verificación anti-bot fallida." };
+    }
+
+    const rawToken = formData.get("token");
+    const rawPassword = formData.get("password");
+
+    if (typeof rawToken !== "string" || !/^[a-f0-9]{64}$/i.test(rawToken.trim())) {
+        return { error: "El token es inválido o ha expirado." };
+    }
+
+    const parsedPassword = passwordSchema.safeParse(rawPassword);
+    if (!parsedPassword.success) {
+        return { error: parsedPassword.error.issues[0]?.message || "Contraseña inválida." };
+    }
 
     try {
+        const hashedToken = sha256Hex(rawToken.trim());
+
         const user = await prisma.user.findFirst({
             where: {
-                resetToken: token,
-                resetTokenExpiry: { gte: new Date() } // Token no expirado
-            }
+                resetToken: hashedToken,
+                resetTokenExpiry: { gte: new Date() },
+                isActive: true,
+            },
+            select: { id: true },
         });
 
         if (!user) {
             return { error: "El token es inválido o ha expirado." };
         }
 
-        const hashedPassword = await bcrypt.hash(password, 10);
+        const hashedPassword = await bcrypt.hash(parsedPassword.data, BCRYPT_ROUNDS);
 
+        // Revocación inmediata de todas las sesiones anteriores incrementando tokenVersion
         await prisma.user.update({
             where: { id: user.id },
             data: {
                 password: hashedPassword,
                 resetToken: null,
                 resetTokenExpiry: null,
-            }
+                failedLoginAttempts: 0,
+                lockoutUntil: null,
+                tokenVersion: { increment: 1 },
+            },
+        });
+
+        console.info("[SECURITY] Contraseña restablecida y sesiones previas revocadas", {
+            userId: user.id,
+            timestamp: new Date().toISOString(),
         });
 
         return { success: "Tu contraseña ha sido restablecida con éxito." };
-    } catch (err) {
+    } catch (error) {
+        console.error(
+            "[SECURITY] Error en resetPasswordAction:",
+            error instanceof Error ? error.name : "UnknownError"
+        );
         return { error: "Ocurrió un error al restablecer la contraseña." };
     }
 }

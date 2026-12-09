@@ -1,60 +1,71 @@
 .glow-button {
     position: relative;
-    padding: 12px 28px;
-    background-color: var(--deep-bg);
-    /* Dark background profundo */
-    color: var(--foreground);
-    border: 1px solid rgba(0, 195, 255, 0.2);
-    /* Borde sutil Metallic Blue */
-    border-radius: 8px;
-    font-weight: 600;
-    letter-spacing: 0.5px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    padding: 0.625rem 1.25rem;
+    background-color: #0f172a;
+    color: #ffffff;
+    border: 1px solid #0f172a;
+    border-radius: 0.625rem;
+    font-weight: 500;
+    font-size: 0.875rem;
+    line-height: 1.25rem;
     cursor: pointer;
-    overflow: hidden;
-    transition: border-color 0.3s ease, box-shadow 0.3s ease, transform 0.1s ease;
-
-    /* Fallbacks por defecto si el mouse no está encima */
-    --mouse-x: 50%;
-    --mouse-y: 50%;
+    transition: background-color 0.15s ease, border-color 0.15s ease, box-shadow 0.15s ease, transform 0.1s ease;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.08);
 }
 
-.glow-button:active {
-    transform: scale(0.98);
+.glow-button:hover:not(:disabled) {
+    background-color: #1e293b;
+    border-color: #1e293b;
+    box-shadow: 0 4px 12px rgba(15, 23, 42, 0.12);
 }
 
-/* El resplandor interno dinámico */
-.glow-button::before {
-    content: '';
-    position: absolute;
-    top: 0;
-    left: 0;
-    right: 0;
-    bottom: 0;
-    background: radial-gradient(circle at var(--mouse-x) var(--mouse-y),
-            rgba(0, 195, 255, 0.4) 0%,
-            /* Electric Blue */
-            transparent 60%);
-    opacity: 0;
-    transition: opacity 0.3s ease;
-    z-index: 1;
-    pointer-events: none;
-    /* Crucial para no bloquear el clic real */
+.glow-button:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
 }
 
-.glow-button:hover {
-    border-color: rgba(0, 195, 255, 0.8);
-    box-shadow: 0 0 20px rgba(0, 195, 255, 0.15);
-    /* Sombreado exterior ambiente */
+.glow-button:active:not(:disabled) {
+    transform: translateY(1px);
 }
 
-.glow-button:hover::before {
-    opacity: 1;
-    /* Ilumina progresivamente al entrar el mouse */
+.glow-button:disabled {
+    opacity: 0.5;
+    cursor: not-allowed;
+}
+
+.glow-button-secondary {
+    background-color: #ffffff;
+    color: #0f172a;
+    border-color: #cbd5e1;
+    box-shadow: 0 1px 2px rgba(15, 23, 42, 0.04);
+}
+
+.glow-button-secondary:hover:not(:disabled) {
+    background-color: #f8fafc;
+    border-color: #94a3b8;
+    box-shadow: 0 2px 6px rgba(15, 23, 42, 0.06);
+}
+
+.glow-button-primary {
+    background-color: #1d4ed8;
+    color: #ffffff;
+    border-color: #1d4ed8;
+}
+
+.glow-button-primary:hover:not(:disabled) {
+    background-color: #1e40af;
+    border-color: #1e40af;
+    box-shadow: 0 4px 12px rgba(29, 78, 216, 0.2);
 }
 
 .glow-button-content {
-    position: relative;
-    z-index: 2;
-    /* Texto por encima del efecto luz */
-    pointer-events: none;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    width: 100%;
 }
