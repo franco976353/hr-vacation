@@ -18,6 +18,7 @@ import AdminTabs from "@/components/ui/AdminTabs";
 import EditBalancesModal from "./EditBalancesModal";
 import CreateVacationModal from "./CreateVacationModal";
 import CreateUserModal from "./CreateUserModal";
+import ImportUsersModal from "./ImportUsersModal";
 import {
     createOrganizationAction,
     inviteAdminAction,
@@ -217,6 +218,7 @@ export default function AdminDashboardClient({
                         />
                     </div>
                     <CreateUserModal organizations={organizations} isSuperAdmin={isSuperAdmin} />
+                    <ImportUsersModal organizations={organizations} isSuperAdmin={isSuperAdmin} />
                     <button
                         type="button"
                         onClick={exportUsersCsv}
