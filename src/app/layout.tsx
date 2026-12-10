@@ -13,8 +13,31 @@ const geistMono = Geist_Mono({
 });
 
 export const metadata: Metadata = {
+  metadataBase: new URL("https://hr-vacation.vercel.app"),
   title: "HR Vacation · Gestión Corporativa de Licencias",
   description: "Plataforma corporativa de gestión de vacaciones y licencias de personal",
+  openGraph: {
+    title: "HR Vacation · Gestión Corporativa de Licencias",
+    description: "Plataforma corporativa de gestión de vacaciones y licencias de personal",
+    url: "https://hr-vacation.vercel.app",
+    siteName: "HR Vacation",
+    images: [
+      {
+        url: "/og-image.png",
+        width: 1200,
+        height: 630,
+        alt: "HR Vacation - Gestión Corporativa de Licencias",
+      },
+    ],
+    locale: "es_AR",
+    type: "website",
+  },
+  twitter: {
+    card: "summary_large_image",
+    title: "HR Vacation · Gestión Corporativa de Licencias",
+    description: "Plataforma corporativa de gestión de vacaciones y licencias de personal",
+    images: ["/og-image.png"],
+  },
 };
 
 export default function RootLayout({
