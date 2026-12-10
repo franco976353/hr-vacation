@@ -27,7 +27,7 @@ export default function Home() {
 
                 <div className="relative z-10 max-w-lg my-auto">
                     <p className="text-xs font-semibold uppercase tracking-widest text-blue-400 mb-4">
-                        Gestión de Capital Humano
+                        Gestor de vacaciones
                     </p>
                     <h1 className="text-4xl xl:text-5xl font-semibold tracking-tight text-white leading-[1.12] mb-6">
                         Planificación de vacaciones clara, ordenada y segura.
@@ -63,7 +63,7 @@ export default function Home() {
                 </div>
 
                 <footer className="relative z-10 text-xs text-slate-500">
-                    &copy; {new Date().getFullYear()} HR Vacation · Software Interno Corporativo.
+                    &copy; Desarrollado por Franco Morelli Software Solutions 2026
                 </footer>
             </aside>
 
@@ -83,7 +83,7 @@ export default function Home() {
                 </div>
 
                 <p className="text-center text-xs text-slate-400 lg:hidden">
-                    &copy; {new Date().getFullYear()} HR Vacation · Software Interno
+                    &copy; Desarrollado por Franco Morelli Software Solutions 2026
                 </p>
             </main>
         </div>
