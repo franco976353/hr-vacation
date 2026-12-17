@@ -1,25 +1,36 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { resetPasswordAction } from "@/actions/auth-actions";
 import GlowButton from "@/components/ui/GlowButton";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
 import Link from "next/link";
-import { AlertCircle, CheckCircle2 } from "lucide-react";
+import { AlertCircle, CheckCircle2, Eye, EyeOff } from "lucide-react";
 
 export default function ResetPasswordForm({ token }: { token: string }) {
     const [message, setMessage] = useState({ text: "", type: "" });
     const [loading, setLoading] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const submittingRef = useRef(false);
 
-    async function handleReset(formData: FormData) {
+    async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+
         setLoading(true);
         setMessage({ text: "", type: "" });
-        formData.append("token", token);
+
+        const formData = new FormData(e.currentTarget);
+        formData.set("token", token);
 
         try {
             const res = await resetPasswordAction(formData);
             if (res?.error) {
                 setMessage({ text: res.error, type: "error" });
+                setLoading(false);
+                submittingRef.current = false;
             } else if (res?.success) {
                 setMessage({ text: `${res.success} Redirigiendo al login...`, type: "success" });
                 setTimeout(() => {
@@ -28,8 +39,8 @@ export default function ResetPasswordForm({ token }: { token: string }) {
             }
         } catch {
             setMessage({ text: "Error inesperado.", type: "error" });
-        } finally {
             setLoading(false);
+            submittingRef.current = false;
         }
     }
 
@@ -62,30 +73,53 @@ export default function ResetPasswordForm({ token }: { token: string }) {
                 </div>
             )}
 
-            <form action={handleReset} className="flex flex-col gap-4">
+            <form method="POST" onSubmit={handleSubmit} className="flex flex-col gap-4">
                 <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5" htmlFor="password">
                         Nueva contraseña
                     </label>
-                    <input
-                        type="password"
-                        id="password"
-                        name="password"
-                        autoComplete="new-password"
-                        placeholder="••••••••••••"
-                        required
-                        minLength={12}
-                        maxLength={128}
-                        className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
-                    />
-                    <p className="text-xs text-slate-500 mt-1.5">
+                    <div className="relative">
+                        <input
+                            type={showPassword ? "text" : "password"}
+                            id="password"
+                            name="password"
+                            autoComplete="new-password"
+                            enterKeyHint="done"
+                            aria-describedby="reset-password-hint"
+                            placeholder="••••••••••••"
+                            required
+                            minLength={12}
+                            maxLength={128}
+                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                        />
+                        <button
+                            type="button"
+                            aria-pressed={showPassword}
+                            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 transition"
+                        >
+                            {showPassword ? (
+                                <EyeOff className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                                <Eye className="w-4 h-4" aria-hidden="true" />
+                            )}
+                        </button>
+                    </div>
+                    <p id="reset-password-hint" className="text-xs text-slate-500 mt-1.5">
                         Mínimo 12 caracteres, incluyendo mayúscula, minúscula y número.
                     </p>
                 </div>
 
                 <TurnstileWidget />
 
-                <GlowButton type="submit" variant="primary" className="w-full mt-2 py-2.5" disabled={loading}>
+                <GlowButton
+                    type="submit"
+                    variant="primary"
+                    className="w-full mt-2 py-2.5"
+                    disabled={loading}
+                    aria-busy={loading}
+                >
                     {loading ? "Guardando..." : "Guardar contraseña"}
                 </GlowButton>
             </form>

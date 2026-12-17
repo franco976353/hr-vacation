@@ -1,31 +1,44 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { loginAction } from "@/actions/auth-actions";
 import GlowButton from "@/components/ui/GlowButton";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
 import Link from "next/link";
-import { AlertCircle, Lock } from "lucide-react";
+import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
 
 export default function LoginForm() {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
+    const [showPassword, setShowPassword] = useState(false);
+    const submittingRef = useRef(false);
 
-    async function handleLogin(formData: FormData) {
+    async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+
+        // Bloqueo síncrono inmediato contra doble clic rápido o múltiples pulsaciones de Enter
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+
         setError("");
         setLoading(true);
+
+        const formData = new FormData(e.currentTarget);
 
         try {
             const res = await loginAction(formData);
             if (res?.error) {
                 setError(res.error);
                 setLoading(false);
+                submittingRef.current = false;
             } else {
+                // Mantener bloqueado mientras navega a /dashboard
                 window.location.href = "/dashboard";
             }
         } catch {
             setError("Error inesperado de red o servidor.");
             setLoading(false);
+            submittingRef.current = false;
         }
     }
 
@@ -50,7 +63,7 @@ export default function LoginForm() {
                 </div>
             )}
 
-            <form action={handleLogin} className="flex flex-col gap-4">
+            <form method="POST" onSubmit={handleSubmit} className="flex flex-col gap-4">
                 <div>
                     <label
                         className="block text-sm font-medium text-slate-700 mb-1.5"
@@ -62,7 +75,9 @@ export default function LoginForm() {
                         type="email"
                         id="email"
                         name="email"
-                        autoComplete="email"
+                        autoComplete="username"
+                        spellCheck={false}
+                        enterKeyHint="next"
                         placeholder="nombre@empresa.com"
                         required
                         className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
@@ -84,15 +99,31 @@ export default function LoginForm() {
                             ¿Olvidaste tu contraseña?
                         </Link>
                     </div>
-                    <input
-                        type="password"
-                        id="password"
-                        name="password"
-                        autoComplete="current-password"
-                        placeholder="••••••••••••"
-                        required
-                        className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
-                    />
+                    <div className="relative">
+                        <input
+                            type={showPassword ? "text" : "password"}
+                            id="password"
+                            name="password"
+                            autoComplete="current-password"
+                            enterKeyHint="done"
+                            placeholder="••••••••••••"
+                            required
+                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                        />
+                        <button
+                            type="button"
+                            aria-pressed={showPassword}
+                            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
+                            onClick={() => setShowPassword((prev) => !prev)}
+                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 transition"
+                        >
+                            {showPassword ? (
+                                <EyeOff className="w-4 h-4" aria-hidden="true" />
+                            ) : (
+                                <Eye className="w-4 h-4" aria-hidden="true" />
+                            )}
+                        </button>
+                    </div>
                 </div>
 
                 <TurnstileWidget />
@@ -102,8 +133,9 @@ export default function LoginForm() {
                     variant="primary"
                     className="w-full mt-2 py-2.5"
                     disabled={loading}
+                    aria-busy={loading}
                 >
-                    {loading ? "Verificando acceso..." : "Continuar"}
+                    {loading ? "Verificando acceso..." : "Iniciar sesión"}
                 </GlowButton>
             </form>
 

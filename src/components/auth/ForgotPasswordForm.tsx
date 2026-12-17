@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { forgotPasswordAction } from "@/actions/auth-actions";
 import GlowButton from "@/components/ui/GlowButton";
 import TurnstileWidget from "@/components/auth/TurnstileWidget";
@@ -10,10 +10,18 @@ import { AlertCircle, CheckCircle2 } from "lucide-react";
 export default function ForgotPasswordForm() {
     const [message, setMessage] = useState({ text: "", type: "" });
     const [loading, setLoading] = useState(false);
+    const submittingRef = useRef(false);
 
-    async function handleForgot(formData: FormData) {
+    async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
+        e.preventDefault();
+
+        if (submittingRef.current) return;
+        submittingRef.current = true;
+
         setLoading(true);
         setMessage({ text: "", type: "" });
+
+        const formData = new FormData(e.currentTarget);
 
         try {
             const res = await forgotPasswordAction(formData);
@@ -26,6 +34,7 @@ export default function ForgotPasswordForm() {
             setMessage({ text: "Error inesperado.", type: "error" });
         } finally {
             setLoading(false);
+            submittingRef.current = false;
         }
     }
 
@@ -58,7 +67,7 @@ export default function ForgotPasswordForm() {
                 </div>
             )}
 
-            <form action={handleForgot} className="flex flex-col gap-4">
+            <form method="POST" onSubmit={handleSubmit} className="flex flex-col gap-4">
                 <div>
                     <label className="block text-sm font-medium text-slate-700 mb-1.5" htmlFor="email">
                         Correo corporativo
@@ -68,6 +77,8 @@ export default function ForgotPasswordForm() {
                         id="email"
                         name="email"
                         autoComplete="email"
+                        spellCheck={false}
+                        enterKeyHint="done"
                         placeholder="nombre@empresa.com"
                         required
                         className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
@@ -76,7 +87,13 @@ export default function ForgotPasswordForm() {
 
                 <TurnstileWidget />
 
-                <GlowButton type="submit" variant="primary" className="w-full mt-2 py-2.5" disabled={loading}>
+                <GlowButton
+                    type="submit"
+                    variant="primary"
+                    className="w-full mt-2 py-2.5"
+                    disabled={loading}
+                    aria-busy={loading}
+                >
                     {loading ? "Enviando enlace..." : "Enviar enlace"}
                 </GlowButton>
             </form>
