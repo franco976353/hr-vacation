@@ -247,7 +247,7 @@ export async function forgotPasswordAction(formData: FormData) {
 
     const email = parsedEmail.data;
     const genericSuccess =
-        "Si el correo está en nuestro sistema, te enviaremos un link para restablecer la contraseña.";
+        "Si el correo está en nuestro sistema, te enviaremos un enlace para restablecer la contraseña. Revisa tu bandeja de entrada y también la carpeta de Spam o Correo no deseado.";
 
     const emailLimit = await checkRateLimit(`forgot:email:${sha256Hex(email)}`, 3, 15 * 60 * 1000);
     if (!emailLimit.allowed) {

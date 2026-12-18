@@ -259,6 +259,8 @@ export async function inviteAdminAction(
                     "Modo desarrollo (sin SMTP real configurado): el correo no se envía a bandejas externas. Comparte este enlace directo con el administrador.";
             } else {
                 emailDelivered = true;
+                warning =
+                    "Importante: indícale al destinatario revisar su carpeta de Spam o Correo no deseado si no visualiza el mensaje en Recibidos.";
             }
         } catch (mailError) {
             console.warn(
@@ -278,7 +280,7 @@ export async function inviteAdminAction(
         revalidatePath("/admin");
         return {
             success: emailDelivered
-                ? `Invitación de Administrador enviada por correo a ${email} (${org.name}).`
+                ? `Invitación enviada a ${email}. Recuerda avisarle que revise también su bandeja de Spam o Correo no deseado.`
                 : `Invitación de Administrador generada para ${email} (${org.name}).`,
             warning,
             devInviteUrl: inviteUrl,
@@ -405,6 +407,8 @@ export async function inviteEmployeeAction(
                     "Modo desarrollo (sin SMTP real configurado): el correo no se envía a bandejas externas. Comparte este enlace directo con el colaborador.";
             } else {
                 emailDelivered = true;
+                warning =
+                    "Importante: indícale al colaborador revisar su carpeta de Spam o Correo no deseado si no visualiza el mensaje en Recibidos.";
             }
         } catch (mailError) {
             console.warn(
@@ -424,7 +428,7 @@ export async function inviteEmployeeAction(
         revalidatePath("/admin");
         return {
             success: emailDelivered
-                ? `Invitación enviada por correo a ${email} para unirse a ${org.name}.`
+                ? `Invitación enviada a ${email}. Recuerda avisarle que revise también su bandeja de Spam o Correo no deseado.`
                 : `Invitación generada para ${email} (${org.name}).`,
             warning,
             devInviteUrl: inviteUrl,
@@ -1035,6 +1039,9 @@ export async function createDirectUserAction(
             if (mailRes.isTest) {
                 warning =
                     "Modo desarrollo (sin SMTP real): comparte manualmente este enlace para que configure su contraseña.";
+            } else {
+                warning =
+                    "Importante: recuerda avisar al colaborador que revise también su bandeja de Spam o Correo no deseado.";
             }
         } catch (mailError) {
             console.warn(
