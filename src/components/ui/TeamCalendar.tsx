@@ -67,9 +67,9 @@ export default function TeamCalendar({
     const weekDays = ["Lun", "Mar", "Mié", "Jue", "Vie", "Sáb", "Dom"];
 
     return (
-        <section className="bg-white border border-slate-200 rounded-2xl p-5 sm:p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+        <section className="glass-card rounded-3xl p-5 sm:p-7">
             {/* Cabecera del calendario */}
-            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-5 border-b border-slate-100">
+            <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pb-5 mb-5 border-b border-slate-200/70">
                 <div>
                     <h2 className="text-lg font-semibold tracking-tight text-slate-900 capitalize">
                         {format(currentDate, "MMMM yyyy", { locale: es })}
@@ -92,7 +92,7 @@ export default function TeamCalendar({
                             value={orgFilter}
                             onChange={(e) => setOrgFilter(e.target.value)}
                             aria-label="Filtrar por organización"
-                            className="bg-white text-slate-700 border border-slate-300 rounded-lg px-3 py-1.5 text-xs font-medium focus:outline-none focus:border-blue-600 transition cursor-pointer"
+                            className="glass-input rounded-xl px-3 py-1.5 text-xs font-medium cursor-pointer"
                         >
                             <option value="ALL">Todas las organizaciones</option>
                             {organizationNames.map((orgName) => (
@@ -106,17 +106,17 @@ export default function TeamCalendar({
                     <button
                         type="button"
                         onClick={() => setCurrentDate(new Date())}
-                        className="px-3 py-1.5 rounded-lg border border-slate-300 bg-white hover:bg-slate-50 text-xs font-medium text-slate-700 transition"
+                        className="liquid-glass-btn px-3 py-1.5 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-950 cursor-pointer"
                     >
                         Hoy
                     </button>
 
-                    <div className="inline-flex rounded-lg border border-slate-300 overflow-hidden bg-white">
+                    <div className="inline-flex gap-1">
                         <button
                             type="button"
                             onClick={() => setCurrentDate(subMonths(currentDate, 1))}
                             aria-label="Mes anterior"
-                            className="p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition border-r border-slate-200"
+                            className="liquid-glass-btn p-1.5 rounded-xl text-slate-600 hover:text-slate-950 cursor-pointer"
                         >
                             <ChevronLeft className="w-4 h-4" />
                         </button>
@@ -124,7 +124,7 @@ export default function TeamCalendar({
                             type="button"
                             onClick={() => setCurrentDate(addMonths(currentDate, 1))}
                             aria-label="Mes siguiente"
-                            className="p-1.5 text-slate-600 hover:bg-slate-50 hover:text-slate-900 transition"
+                            className="liquid-glass-btn p-1.5 rounded-xl text-slate-600 hover:text-slate-950 cursor-pointer"
                         >
                             <ChevronRight className="w-4 h-4" />
                         </button>
@@ -164,15 +164,15 @@ export default function TeamCalendar({
                             key={idx}
                             disabled={!clickable}
                             onClick={() => clickable && setSelectedDay({ date: day, events: dayEvents })}
-                            className={`text-left min-h-[76px] md:min-h-[92px] p-2 rounded-xl border transition flex flex-col justify-start ${
+                            className={`text-left min-h-[76px] md:min-h-[92px] p-2 rounded-2xl border transition-all duration-200 flex flex-col justify-start ${
                                 !isCurrentMonth
-                                    ? "bg-slate-50/70 border-slate-100 text-slate-400"
-                                    : "bg-white border-slate-200/80 text-slate-900"
+                                    ? "bg-white/35 border-white/50 text-slate-400"
+                                    : "bg-white/75 border-white/90 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.04)] text-slate-900"
                             } ${
-                                isDayToday ? "ring-1 ring-blue-600 border-blue-600 bg-blue-50/20" : ""
+                                isDayToday ? "ring-2 ring-blue-600/80 border-blue-500 bg-blue-50/55" : ""
                             } ${
                                 clickable
-                                    ? "hover:border-slate-400 hover:bg-slate-50/80 cursor-pointer"
+                                    ? "hover:border-blue-300 hover:bg-white hover:shadow-md cursor-pointer"
                                     : "cursor-default"
                             }`}
                         >

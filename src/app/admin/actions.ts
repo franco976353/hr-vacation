@@ -5,7 +5,13 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, requireSuperAdmin, isValidUuid } from "@/lib/auth-guards";
-import { sendDirectOnboardingEmail, sendInvitationEmail } from "@/lib/mail";
+import {
+    buildInvitationUrl,
+    buildPasswordSetupUrl,
+    classifySmtpError,
+    sendDirectOnboardingEmail,
+    sendInvitationEmail,
+} from "@/lib/mail";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
     calculateVacationDays,
@@ -89,6 +95,7 @@ function isAllowedEmailDomain(domain: string): boolean {
 
 export interface ActionFeedback {
     success?: string;
+    warning?: string;
     error?: string;
     devInviteUrl?: string;
 }
@@ -234,24 +241,46 @@ export async function inviteAdminAction(
             });
         });
 
+        const inviteUrl = buildInvitationUrl(rawToken);
         const inviterName = `${caller.name ?? ""} ${caller.surname ?? ""}`.trim() || caller.email;
-        const { inviteUrl } = await sendInvitationEmail({
-            email,
-            token: rawToken,
-            role: "ADMIN",
-            organizationName: org.name,
-            inviterName,
-        });
+        let warning: string | undefined;
+        let emailDelivered = false;
+
+        try {
+            const mailRes = await sendInvitationEmail({
+                email,
+                token: rawToken,
+                role: "ADMIN",
+                organizationName: org.name,
+                inviterName,
+            });
+            if (mailRes.isTest) {
+                warning =
+                    "Modo desarrollo (sin SMTP real configurado): el correo no se envía a bandejas externas. Comparte este enlace directo con el administrador.";
+            } else {
+                emailDelivered = true;
+            }
+        } catch (mailError) {
+            console.warn(
+                "[SECURITY] Invitación ADMIN creada sin envío SMTP:",
+                mailError instanceof Error ? mailError.name : "UnknownMailError"
+            );
+            warning = `${classifySmtpError(mailError)} La invitación quedó activa: copia y envía manualmente este enlace único.`;
+        }
 
         console.info("[SECURITY] Invitación de ADMIN emitida", {
             actorId: caller.id,
             organizationId: org.id,
+            emailDelivered,
             timestamp: new Date().toISOString(),
         });
 
         revalidatePath("/admin");
         return {
-            success: `Invitación de Administrador enviada a ${email} (${org.name}).`,
+            success: emailDelivered
+                ? `Invitación de Administrador enviada por correo a ${email} (${org.name}).`
+                : `Invitación de Administrador generada para ${email} (${org.name}).`,
+            warning,
             devInviteUrl: inviteUrl,
         };
     } catch (error) {
@@ -259,7 +288,7 @@ export async function inviteAdminAction(
             "[SECURITY] Error en inviteAdminAction:",
             error instanceof Error ? error.name : "UnknownError"
         );
-        return { error: "No se pudo enviar la invitación. Verifica la configuración SMTP." };
+        return { error: "No se pudo generar la invitación. Intenta nuevamente." };
     }
 }
 
@@ -358,24 +387,46 @@ export async function inviteEmployeeAction(
             });
         });
 
+        const inviteUrl = buildInvitationUrl(rawToken);
         const inviterName = `${caller.name ?? ""} ${caller.surname ?? ""}`.trim() || caller.email;
-        const { inviteUrl } = await sendInvitationEmail({
-            email,
-            token: rawToken,
-            role: "EMPLOYEE",
-            organizationName: org.name,
-            inviterName,
-        });
+        let warning: string | undefined;
+        let emailDelivered = false;
+
+        try {
+            const mailRes = await sendInvitationEmail({
+                email,
+                token: rawToken,
+                role: "EMPLOYEE",
+                organizationName: org.name,
+                inviterName,
+            });
+            if (mailRes.isTest) {
+                warning =
+                    "Modo desarrollo (sin SMTP real configurado): el correo no se envía a bandejas externas. Comparte este enlace directo con el colaborador.";
+            } else {
+                emailDelivered = true;
+            }
+        } catch (mailError) {
+            console.warn(
+                "[SECURITY] Invitación EMPLOYEE creada sin envío SMTP:",
+                mailError instanceof Error ? mailError.name : "UnknownMailError"
+            );
+            warning = `${classifySmtpError(mailError)} La invitación quedó activa: copia y envía manualmente este enlace único.`;
+        }
 
         console.info("[SECURITY] Invitación de EMPLOYEE emitida", {
             actorId: caller.id,
             organizationId: org.id,
+            emailDelivered,
             timestamp: new Date().toISOString(),
         });
 
         revalidatePath("/admin");
         return {
-            success: `Invitación enviada a ${email} para unirse a ${org.name}.`,
+            success: emailDelivered
+                ? `Invitación enviada por correo a ${email} para unirse a ${org.name}.`
+                : `Invitación generada para ${email} (${org.name}).`,
+            warning,
             devInviteUrl: inviteUrl,
         };
     } catch (error) {
@@ -383,7 +434,7 @@ export async function inviteEmployeeAction(
             "[SECURITY] Error en inviteEmployeeAction:",
             error instanceof Error ? error.name : "UnknownError"
         );
-        return { error: "No se pudo enviar la invitación. Verifica la configuración SMTP." };
+        return { error: "No se pudo generar la invitación. Intenta nuevamente." };
     }
 }
 
@@ -969,8 +1020,8 @@ export async function createDirectUserAction(
             select: { id: true },
         });
 
-        let devSetupUrl: string | undefined;
-        let emailWarning = "";
+        const setupUrl = buildPasswordSetupUrl(rawSetupToken);
+        let warning: string | undefined;
 
         try {
             const inviterName = `${caller.name ?? ""} ${caller.surname ?? ""}`.trim() || caller.email;
@@ -981,14 +1032,16 @@ export async function createDirectUserAction(
                 organizationName: org.name,
                 inviterName,
             });
-            devSetupUrl = mailRes.setupUrl;
+            if (mailRes.isTest) {
+                warning =
+                    "Modo desarrollo (sin SMTP real): comparte manualmente este enlace para que configure su contraseña.";
+            }
         } catch (mailError) {
-            console.error(
-                "[SECURITY] Usuario creado pero falló el envío de email de bienvenida:",
-                mailError instanceof Error ? mailError.name : "UnknownError"
+            console.warn(
+                "[SECURITY] Usuario creado sin envío SMTP:",
+                mailError instanceof Error ? mailError.name : "UnknownMailError"
             );
-            emailWarning =
-                " El correo de bienvenida no pudo enviarse (verifica SMTP); el usuario puede usar '¿Olvidaste tu contraseña?' para generar un nuevo enlace.";
+            warning = `${classifySmtpError(mailError)} Comparte este enlace único para que el colaborador cree su contraseña.`;
         }
 
         console.info("[SECURITY] Alta directa de personal ejecutada", {
@@ -1003,8 +1056,9 @@ export async function createDirectUserAction(
         revalidatePath("/dashboard");
 
         return {
-            success: `Personal dado de alta: ${name} ${surname} (${assignedRole} en ${org.name}).${emailWarning}`,
-            devInviteUrl: devSetupUrl,
+            success: `Personal dado de alta: ${name} ${surname} (${assignedRole} en ${org.name}).`,
+            warning,
+            devInviteUrl: setupUrl,
         };
     } catch (error) {
         console.error(

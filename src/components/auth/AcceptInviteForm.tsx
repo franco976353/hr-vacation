@@ -63,7 +63,7 @@ export default function AcceptInviteForm({
     const roleLabel = role === "ADMIN" ? "Administrador" : "Colaborador";
 
     return (
-        <div className="w-full rounded-2xl bg-white border border-slate-200 p-8 shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="w-full rounded-3xl glass-card p-8">
             <div className="mb-6">
                 <span className="inline-flex items-center text-[11px] font-semibold uppercase tracking-wider px-2.5 py-1 rounded-md bg-blue-50 text-blue-800 border border-blue-200 mb-3">
                     Invitación · {roleLabel}
@@ -122,7 +122,7 @@ export default function AcceptInviteForm({
                             required
                             maxLength={80}
                             defaultValue={presetName}
-                            className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                         />
                     </div>
                     <div>
@@ -138,7 +138,7 @@ export default function AcceptInviteForm({
                             required
                             maxLength={80}
                             defaultValue={presetSurname}
-                            className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                         />
                     </div>
                 </div>
@@ -159,7 +159,7 @@ export default function AcceptInviteForm({
                             required
                             minLength={12}
                             maxLength={128}
-                            className="w-full bg-white text-slate-900 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            className="w-full glass-input rounded-xl pl-3.5 pr-10 py-2.5 text-sm"
                         />
                         <button
                             type="button"

@@ -46,7 +46,7 @@ export default async function InvitePage({
     }
 
     return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+        <div className="min-h-screen flex items-center justify-center bg-app-mesh p-4">
             <div className="w-full max-w-md">
                 {invitation && token ? (
                     <AcceptInviteForm
@@ -58,7 +58,7 @@ export default async function InvitePage({
                         presetSurname={invitation.presetSurname ?? ""}
                     />
                 ) : (
-                    <div className="w-full rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+                    <div className="w-full rounded-3xl glass-card p-8 text-center">
                         <div className="w-11 h-11 rounded-xl bg-rose-50 border border-rose-200 flex items-center justify-center mx-auto mb-4">
                             <AlertTriangle className="w-5 h-5 text-rose-600" aria-hidden="true" />
                         </div>

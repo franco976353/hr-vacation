@@ -45,7 +45,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
     }
 
     return (
-        <div className="w-full rounded-2xl bg-white border border-slate-200 p-8 shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="w-full rounded-3xl glass-card p-8">
             <div className="mb-6">
                 <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
                     Nueva contraseña
@@ -90,7 +90,7 @@ export default function ResetPasswordForm({ token }: { token: string }) {
                             required
                             minLength={12}
                             maxLength={128}
-                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            className="w-full glass-input rounded-xl pl-3.5 pr-10 py-2.5 text-sm"
                         />
                         <button
                             type="button"

@@ -56,7 +56,7 @@ export default function CreateVacationModal({ users, isSuperAdmin }: CreateVacat
             <button
                 type="button"
                 onClick={() => setIsOpen(true)}
-                className="inline-flex items-center gap-2 bg-blue-700 hover:bg-blue-800 text-white px-3.5 py-2 rounded-xl text-xs font-medium shadow-xs transition whitespace-nowrap"
+                className="inline-flex items-center gap-2 bg-gradient-to-r from-blue-700 to-cyan-700 hover:from-blue-800 hover:to-cyan-800 text-white px-3.5 py-2 rounded-xl text-xs font-medium shadow-xs transition whitespace-nowrap"
             >
                 <CalendarPlus className="w-4 h-4" aria-hidden="true" />
                 Cargar licencia

@@ -5,6 +5,7 @@ import { AlertCircle, CheckCircle2, UserPlus } from "lucide-react";
 import { createDirectUserAction, type ActionFeedback } from "./actions";
 import type { SafeOrganization } from "./AdminDashboardClient";
 import ModalDialog from "@/components/ui/ModalDialog";
+import CopyLinkBox from "@/components/ui/CopyLinkBox";
 
 interface CreateUserModalProps {
     organizations: SafeOrganization[];
@@ -54,7 +55,7 @@ export default function CreateUserModal({ organizations, isSuperAdmin }: CreateU
             <button
                 type="button"
                 onClick={() => setIsOpen(true)}
-                className="inline-flex items-center gap-2 bg-blue-700 hover:bg-blue-800 text-white px-3.5 py-2 rounded-xl text-xs font-medium shadow-xs transition whitespace-nowrap"
+                className="inline-flex items-center gap-2 bg-gradient-to-r from-blue-700 to-cyan-700 hover:from-blue-800 hover:to-cyan-800 text-white px-3.5 py-2 rounded-xl text-xs font-medium shadow-xs transition whitespace-nowrap"
             >
                 <UserPlus className="w-4 h-4" aria-hidden="true" />
                 Alta personal
@@ -78,17 +79,19 @@ export default function CreateUserModal({ organizations, isSuperAdmin }: CreateU
                 {state.success && (
                     <div
                         role="status"
-                        className="flex items-start gap-2 p-3 mb-4 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl break-all"
+                        className="p-3.5 mb-4 text-xs text-emerald-900 bg-emerald-50/90 border border-emerald-200 rounded-xl"
                     >
-                        <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-                        <div>
-                            <p>{state.success}</p>
-                            {state.devInviteUrl && (
-                                <p className="mt-1.5 text-blue-700 font-medium">
-                                    [DEV] Enlace de acceso: {state.devInviteUrl}
-                                </p>
-                            )}
+                        <div className="flex items-start gap-2">
+                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                            <p className="font-medium">{state.success}</p>
                         </div>
+                        {state.devInviteUrl && (
+                            <CopyLinkBox
+                                url={state.devInviteUrl}
+                                warning={state.warning}
+                                label="Enlace único para configurar contraseña (48 h)"
+                            />
+                        )}
                     </div>
                 )}
 

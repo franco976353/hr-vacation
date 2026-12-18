@@ -1,16 +1,83 @@
-import nodemailer from 'nodemailer';
+import nodemailer from "nodemailer";
 
-function getAppBaseUrl(): string {
-    const configuredUrl = process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL;
+let cachedEtherealAccount: { user: string; pass: string } | null = null;
 
-    if (process.env.NODE_ENV === 'production') {
-        if (!configuredUrl || !configuredUrl.startsWith('https://')) {
-            throw new Error("Configuración insegura: APP_URL debe estar definida con https:// en producción.");
+function cleanEnvValue(val: string | undefined): string {
+    return (val ?? "").trim().replace(/^["']|["']$/g, "").trim();
+}
+
+export function getAppBaseUrl(): string {
+    const rawUrl = cleanEnvValue(process.env.APP_URL || process.env.NEXT_PUBLIC_APP_URL);
+
+    if (process.env.NODE_ENV === "production") {
+        if (rawUrl) {
+            if (rawUrl.startsWith("https://")) {
+                return rawUrl.replace(/\/+$/, "");
+            }
+            // Si en Vercel se cargó el dominio sin esquema (ej: hr-vacation.vercel.app), normalizar a https://
+            if (!rawUrl.includes("://")) {
+                return `https://${rawUrl.replace(/\/+$/, "")}`;
+            }
         }
-        return configuredUrl.replace(/\/+$/, '');
+        if (process.env.VERCEL_PROJECT_PRODUCTION_URL) {
+            return `https://${cleanEnvValue(process.env.VERCEL_PROJECT_PRODUCTION_URL).replace(/\/+$/, "")}`;
+        }
+        throw new Error(
+            "Configuración insegura: APP_URL debe estar definida con https:// en producción."
+        );
     }
 
-    return (configuredUrl || 'http://localhost:3000').replace(/\/+$/, '');
+    if (!rawUrl) return "http://localhost:3000";
+    if (!rawUrl.includes("://")) return `http://${rawUrl.replace(/\/+$/, "")}`;
+    return rawUrl.replace(/\/+$/, "");
+}
+
+export function buildInvitationUrl(token: string): string {
+    return `${getAppBaseUrl()}/invite?token=${encodeURIComponent(token)}`;
+}
+
+export function buildPasswordSetupUrl(token: string): string {
+    return `${getAppBaseUrl()}/reset-password?token=${encodeURIComponent(token)}`;
+}
+
+export function isSmtpConfigured(): boolean {
+    return Boolean(
+        cleanEnvValue(process.env.EMAIL_SERVER_HOST) &&
+            cleanEnvValue(process.env.EMAIL_SERVER_USER) &&
+            cleanEnvValue(process.env.EMAIL_SERVER_PASSWORD)
+    );
+}
+
+export function classifySmtpError(err: unknown): string {
+    const code =
+        typeof err === "object" && err !== null && "code" in err
+            ? String((err as { code?: unknown }).code ?? "")
+            : "";
+    const responseCode =
+        typeof err === "object" && err !== null && "responseCode" in err
+            ? Number((err as { responseCode?: unknown }).responseCode ?? 0)
+            : 0;
+    const msg = err instanceof Error ? err.message : "";
+
+    if (msg === "SMTP_NOT_CONFIGURED") {
+        return "Variables SMTP no configuradas en este entorno.";
+    }
+    if (code === "EAUTH" || responseCode === 535 || responseCode === 534) {
+        return "Autenticación SMTP rechazada (535): revisa EMAIL_SERVER_USER y EMAIL_SERVER_PASSWORD (en Gmail debes usar una Contraseña de Aplicación de 16 letras, no tu clave normal).";
+    }
+    if (code === "EENVELOPE" || responseCode === 550 || responseCode === 553) {
+        return "El proveedor SMTP rechazó el remitente EMAIL_FROM (debe coincidir con tu cuenta o dominio verificado).";
+    }
+    if (
+        code === "ESOCKET" ||
+        code === "ECONNECTION" ||
+        code === "ETIMEDOUT" ||
+        code === "EDNS" ||
+        code === "ENOTFOUND"
+    ) {
+        return "No se pudo conectar a EMAIL_SERVER_HOST / EMAIL_SERVER_PORT (verifica que el host no tenga https:// y que el puerto sea 587 o 465).";
+    }
+    return "El servidor SMTP rechazó el envío automático.";
 }
 
 function escapeHtml(value: string): string {
@@ -23,47 +90,66 @@ function escapeHtml(value: string): string {
 }
 
 async function createTransporter() {
-    if (process.env.EMAIL_SERVER_HOST && process.env.EMAIL_SERVER_USER && process.env.EMAIL_SERVER_PASSWORD) {
-        const port = Number(process.env.EMAIL_SERVER_PORT) || 587;
+    if (isSmtpConfigured()) {
+        const host = cleanEnvValue(process.env.EMAIL_SERVER_HOST)
+            .replace(/^(smtps?|https?):\/\//i, "")
+            .replace(/\/+$/, "");
+        const port = Number(cleanEnvValue(process.env.EMAIL_SERVER_PORT)) || 587;
+        const user = cleanEnvValue(process.env.EMAIL_SERVER_USER);
+        const rawPass = cleanEnvValue(process.env.EMAIL_SERVER_PASSWORD);
+        // Google muestra las Contraseñas de Aplicación en bloques "xxxx xxxx xxxx xxxx"; quitar espacios evita fallos 535
+        const pass = host.toLowerCase().includes("gmail.com")
+            ? rawPass.replace(/\s+/g, "")
+            : rawPass;
+
         return {
             transporter: nodemailer.createTransport({
-                host: process.env.EMAIL_SERVER_HOST,
+                host,
                 port,
                 secure: port === 465,
+                connectionTimeout: 10_000,
+                greetingTimeout: 10_000,
+                socketTimeout: 15_000,
                 auth: {
-                    user: process.env.EMAIL_SERVER_USER,
-                    pass: process.env.EMAIL_SERVER_PASSWORD,
+                    user,
+                    pass,
                 },
             }),
             isTest: false,
         };
     }
 
-    if (process.env.NODE_ENV !== 'production') {
-        // Cuenta de prueba Ethereal permitida SOLO en desarrollo local
-        const testAccount = await nodemailer.createTestAccount();
+    if (process.env.NODE_ENV !== "production") {
+        // Cuenta de prueba Ethereal cacheada en memoria SOLO para desarrollo local
+        if (!cachedEtherealAccount) {
+            cachedEtherealAccount = await nodemailer.createTestAccount();
+        }
         return {
             transporter: nodemailer.createTransport({
                 host: "smtp.ethereal.email",
                 port: 587,
                 secure: false,
+                connectionTimeout: 8_000,
+                greetingTimeout: 8_000,
                 auth: {
-                    user: testAccount.user,
-                    pass: testAccount.pass,
+                    user: cachedEtherealAccount.user,
+                    pass: cachedEtherealAccount.pass,
                 },
             }),
             isTest: true,
         };
     }
 
-    throw new Error("Servicio SMTP no configurado en producción.");
+    throw new Error("SMTP_NOT_CONFIGURED");
 }
 
 export async function sendPasswordResetEmail(email: string, token: string) {
     const { transporter, isTest } = await createTransporter();
-    const baseUrl = getAppBaseUrl();
-    const resetUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    const fromAddress = process.env.EMAIL_FROM || '"HR Vacation" <noreply@hr-vacation.local>';
+    const resetUrl = buildPasswordSetupUrl(token);
+    const fromAddress =
+        cleanEnvValue(process.env.EMAIL_FROM) ||
+        cleanEnvValue(process.env.EMAIL_SERVER_USER) ||
+        '"HR Vacation" <noreply@hr-vacation.local>';
 
     const info = await transporter.sendMail({
         from: fromAddress,
@@ -99,10 +185,12 @@ export async function sendInvitationEmail({
     organizationName,
     inviterName,
 }: InvitationEmailParams) {
+    const inviteUrl = buildInvitationUrl(token);
     const { transporter, isTest } = await createTransporter();
-    const baseUrl = getAppBaseUrl();
-    const inviteUrl = `${baseUrl}/invite?token=${encodeURIComponent(token)}`;
-    const fromAddress = process.env.EMAIL_FROM || '"HR Vacation" <noreply@hr-vacation.local>';
+    const fromAddress =
+        cleanEnvValue(process.env.EMAIL_FROM) ||
+        cleanEnvValue(process.env.EMAIL_SERVER_USER) ||
+        '"HR Vacation" <noreply@hr-vacation.local>';
 
     const roleLabel = role === "ADMIN" ? "Administrador" : "Colaborador";
     const safeOrg = escapeHtml(organizationName);
@@ -127,7 +215,7 @@ export async function sendInvitationEmail({
         console.info("[DEV] Invitation preview URL:", nodemailer.getTestMessageUrl(info));
     }
 
-    return { inviteUrl: process.env.NODE_ENV !== 'production' ? inviteUrl : undefined };
+    return { inviteUrl, isTest };
 }
 
 export async function sendDirectOnboardingEmail({
@@ -137,10 +225,12 @@ export async function sendDirectOnboardingEmail({
     organizationName,
     inviterName,
 }: InvitationEmailParams) {
+    const setupUrl = buildPasswordSetupUrl(token);
     const { transporter, isTest } = await createTransporter();
-    const baseUrl = getAppBaseUrl();
-    const setupUrl = `${baseUrl}/reset-password?token=${encodeURIComponent(token)}`;
-    const fromAddress = process.env.EMAIL_FROM || '"HR Vacation" <noreply@hr-vacation.local>';
+    const fromAddress =
+        cleanEnvValue(process.env.EMAIL_FROM) ||
+        cleanEnvValue(process.env.EMAIL_SERVER_USER) ||
+        '"HR Vacation" <noreply@hr-vacation.local>';
 
     const roleLabel = role === "ADMIN" ? "Administrador" : "Colaborador";
     const safeOrg = escapeHtml(organizationName);
@@ -165,5 +255,5 @@ export async function sendDirectOnboardingEmail({
         console.info("[DEV] Direct onboarding setup URL:", nodemailer.getTestMessageUrl(info));
     }
 
-    return { setupUrl: process.env.NODE_ENV !== 'production' ? setupUrl : undefined };
+    return { setupUrl, isTest };
 }

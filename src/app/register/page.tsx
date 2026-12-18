@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 
 export default function RegisterPage() {
     return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
-            <div className="w-full max-w-md rounded-2xl bg-white border border-slate-200 p-8 text-center shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="min-h-screen flex items-center justify-center bg-app-mesh p-4">
+            <div className="w-full max-w-md rounded-3xl glass-card p-8 text-center">
                 <div className="w-11 h-11 rounded-xl bg-slate-100 border border-slate-200 flex items-center justify-center mx-auto mb-5">
                     <Lock className="w-5 h-5 text-slate-700" aria-hidden="true" />
                 </div>

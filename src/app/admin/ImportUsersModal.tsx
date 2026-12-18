@@ -112,7 +112,7 @@ export default function ImportUsersModal({
             <button
                 type="button"
                 onClick={() => setIsOpen(true)}
-                className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-300 transition whitespace-nowrap"
+                className="liquid-glass-btn inline-flex items-center gap-1.5 text-slate-700 hover:text-slate-950 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
             >
                 <FileSpreadsheet className="w-3.5 h-3.5 text-emerald-700" aria-hidden="true" />
                 Importar Excel

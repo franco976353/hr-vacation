@@ -3,6 +3,7 @@ import { getCurrentUser, isAdminRole, isSuperAdminRole } from "@/lib/auth-guards
 import { prisma } from "@/lib/prisma";
 import TeamCalendar from "@/components/ui/TeamCalendar";
 import MyDataModal from "@/components/ui/MyDataModal";
+import LiquidGlassNav from "@/components/ui/LiquidGlassNav";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import {
@@ -83,13 +84,13 @@ export default async function DashboardPage() {
     }));
 
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-900">
-            {/* Barra de navegación corporativa */}
-            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
+        <div className="min-h-screen bg-app-mesh text-slate-900">
+            {/* Barra de navegación corporativa Glassmorphism */}
+            <header className="sticky top-0 z-30 glass-nav">
                 <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
                     <div className="flex items-center gap-6">
-                        <Link href="/dashboard" className="flex items-center gap-2.5">
-                            <div className="w-8 h-8 rounded-lg bg-slate-900 flex items-center justify-center">
+                        <Link href="/dashboard" className="flex items-center gap-2.5 group">
+                            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-700 to-cyan-700 flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105">
                                 <CalendarCheck2 className="w-4 h-4 text-white" aria-hidden="true" />
                             </div>
                             <span className="font-semibold tracking-tight text-slate-900 text-sm sm:text-base">
@@ -97,35 +98,10 @@ export default async function DashboardPage() {
                             </span>
                         </Link>
 
-                        <nav aria-label="Principal" className="hidden md:flex items-center gap-1">
-                            <Link
-                                href="/dashboard"
-                                className="px-3 py-1.5 rounded-lg text-sm font-medium bg-slate-100 text-slate-900"
-                            >
-                                Resumen
-                            </Link>
-                            <Link
-                                href="/dashboard/request"
-                                className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 transition"
-                            >
-                                Nueva solicitud
-                            </Link>
-                            <Link
-                                href="/dashboard/history"
-                                className="px-3 py-1.5 rounded-lg text-sm font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100/70 transition"
-                            >
-                                Historial
-                            </Link>
-                            {isAdminRole(userStats.role) && (
-                                <Link
-                                    href="/admin"
-                                    className="px-3 py-1.5 rounded-lg text-sm font-medium text-blue-700 hover:bg-blue-50 transition inline-flex items-center gap-1.5"
-                                >
-                                    <Shield className="w-3.5 h-3.5" aria-hidden="true" />
-                                    {isSuperAdmin ? "Super Admin" : "Administración"}
-                                </Link>
-                            )}
-                        </nav>
+                        <LiquidGlassNav
+                            showAdmin={isAdminRole(userStats.role)}
+                            isSuperAdmin={isSuperAdmin}
+                        />
                     </div>
 
                     <div className="flex items-center gap-2 sm:gap-3">
@@ -156,7 +132,7 @@ export default async function DashboardPage() {
                         >
                             <button
                                 type="submit"
-                                className="inline-flex items-center gap-1.5 px-3 py-2 rounded-lg text-xs font-medium text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition"
+                                className="liquid-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-950 cursor-pointer"
                             >
                                 <LogOut className="w-3.5 h-3.5" aria-hidden="true" />
                                 <span className="hidden sm:inline">Salir</span>
@@ -181,14 +157,14 @@ export default async function DashboardPage() {
                     <div className="flex flex-wrap items-center gap-2.5">
                         <Link
                             href="/dashboard/request"
-                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-blue-700 hover:bg-blue-800 text-white text-sm font-medium shadow-xs transition"
+                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-gradient-to-r from-blue-700 to-cyan-700 hover:from-blue-800 hover:to-cyan-800 text-white text-sm font-medium shadow-sm hover:shadow-md transition"
                         >
                             <CalendarPlus className="w-4 h-4" aria-hidden="true" />
                             Nueva solicitud
                         </Link>
                         <Link
                             href="/dashboard/history"
-                            className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-white hover:bg-slate-100 text-slate-700 border border-slate-300 text-sm font-medium transition"
+                            className="liquid-glass-btn inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-slate-700 hover:text-slate-950 text-sm font-medium"
                         >
                             <History className="w-4 h-4 text-slate-500" aria-hidden="true" />
                             Historial
@@ -207,14 +183,14 @@ export default async function DashboardPage() {
 
                 {/* Grid principal */}
                 <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-                    {/* Columna lateral: Saldos */}
+                    {/* Columna lateral: Saldos con Glassmorphism */}
                     <aside className="lg:col-span-4 xl:col-span-3 flex flex-col gap-4">
-                        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                        <div className="glass-card glass-card-interactive rounded-3xl p-6">
                             <div className="flex items-center justify-between mb-3">
                                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                                     Días Corridos
                                 </span>
-                                <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-100 flex items-center justify-center">
+                                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-blue-500/15 to-cyan-500/15 border border-blue-300/40 flex items-center justify-center">
                                     <Sun className="w-4 h-4 text-blue-700" aria-hidden="true" />
                                 </div>
                             </div>
@@ -224,18 +200,18 @@ export default async function DashboardPage() {
                                 </span>
                                 <span className="text-xs text-slate-500">disponibles</span>
                             </div>
-                            <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                            <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-200/70">
                                 Vacaciones anuales computadas por días calendario.
                             </p>
                         </div>
 
-                        <div className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                        <div className="glass-card glass-card-interactive rounded-3xl p-6">
                             <div className="flex items-center justify-between mb-3">
                                 <span className="text-xs font-semibold uppercase tracking-wider text-slate-500">
                                     Días Especiales
                                 </span>
-                                <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center">
-                                    <Briefcase className="w-4 h-4 text-slate-700" aria-hidden="true" />
+                                <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-indigo-500/15 to-violet-500/15 border border-indigo-300/40 flex items-center justify-center">
+                                    <Briefcase className="w-4 h-4 text-indigo-700" aria-hidden="true" />
                                 </div>
                             </div>
                             <div className="flex items-baseline gap-2">
@@ -244,7 +220,7 @@ export default async function DashboardPage() {
                                 </span>
                                 <span className="text-xs text-slate-500">disponibles</span>
                             </div>
-                            <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-100">
+                            <p className="text-xs text-slate-500 mt-3 pt-3 border-t border-slate-200/70">
                                 Licencias por estudio, médico o motivos especiales (días hábiles).
                             </p>
                         </div>

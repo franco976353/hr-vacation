@@ -30,7 +30,7 @@ export default function MyDataModal({
                 onClick={() => setIsOpen(true)}
                 title="Ver mis datos"
                 aria-label="Ver mis datos personales"
-                className="p-2 rounded-lg text-slate-600 hover:text-slate-900 hover:bg-slate-100 border border-slate-200 transition"
+                className="liquid-glass-btn p-2 rounded-xl text-slate-700 hover:text-slate-950 cursor-pointer"
             >
                 <User className="w-4 h-4" aria-hidden="true" />
             </button>

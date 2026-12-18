@@ -15,6 +15,7 @@ import {
     AlertCircle,
 } from "lucide-react";
 import AdminTabs from "@/components/ui/AdminTabs";
+import CopyLinkBox from "@/components/ui/CopyLinkBox";
 import EditBalancesModal from "./EditBalancesModal";
 import CreateVacationModal from "./CreateVacationModal";
 import CreateUserModal from "./CreateUserModal";
@@ -214,7 +215,7 @@ export default function AdminDashboardClient({
                             placeholder="Buscar empleado..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl py-2 pl-9 pr-3 text-xs focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            className="w-full glass-input rounded-xl py-2 pl-9 pr-3 text-xs"
                         />
                     </div>
                     <CreateUserModal organizations={organizations} isSuperAdmin={isSuperAdmin} />
@@ -222,7 +223,7 @@ export default function AdminDashboardClient({
                     <button
                         type="button"
                         onClick={exportUsersCsv}
-                        className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-300 transition whitespace-nowrap"
+                        className="liquid-glass-btn inline-flex items-center gap-1.5 text-slate-700 hover:text-slate-950 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
                     >
                         <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                         Exportar CSV
@@ -230,7 +231,7 @@ export default function AdminDashboardClient({
                 </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+            <div className="glass-card rounded-3xl overflow-hidden">
                 <div
                     tabIndex={0}
                     role="region"
@@ -238,7 +239,7 @@ export default function AdminDashboardClient({
                     className="table-wrapper"
                 >
                     <table className="text-left">
-                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
+                        <thead className="bg-slate-50/90 backdrop-blur-md text-slate-500 text-xs uppercase tracking-wider">
                             <tr>
                                 <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
                                     Empleado
@@ -391,7 +392,7 @@ export default function AdminDashboardClient({
                             placeholder="Buscar empleado..."
                             value={searchTerm}
                             onChange={(e) => setSearchTerm(e.target.value)}
-                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl py-2 pl-9 pr-3 text-xs focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            className="w-full glass-input rounded-xl py-2 pl-9 pr-3 text-xs"
                         />
                     </div>
                     <div className="relative">
@@ -403,7 +404,7 @@ export default function AdminDashboardClient({
                             value={statusFilter}
                             onChange={(e) => setStatusFilter(e.target.value)}
                             aria-label="Filtrar por estado"
-                            className="bg-white text-slate-700 border border-slate-300 rounded-xl py-2 pl-8 pr-7 text-xs font-medium focus:outline-none focus:border-blue-600 transition cursor-pointer"
+                            className="glass-input rounded-xl py-2 pl-8 pr-7 text-xs font-medium cursor-pointer"
                         >
                             <option value="ALL">Todas</option>
                             <option value="PENDING">Pendientes</option>
@@ -415,7 +416,7 @@ export default function AdminDashboardClient({
                     <button
                         type="button"
                         onClick={exportRequestsCsv}
-                        className="inline-flex items-center gap-1.5 bg-white hover:bg-slate-50 text-slate-700 px-3.5 py-2 rounded-xl text-xs font-medium border border-slate-300 transition whitespace-nowrap"
+                        className="liquid-glass-btn inline-flex items-center gap-1.5 text-slate-700 hover:text-slate-950 px-3.5 py-2 rounded-xl text-xs font-medium whitespace-nowrap cursor-pointer"
                     >
                         <Download className="w-3.5 h-3.5 text-slate-500" aria-hidden="true" />
                         Exportar CSV
@@ -423,7 +424,7 @@ export default function AdminDashboardClient({
                 </div>
             </div>
 
-            <div className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+            <div className="glass-card rounded-3xl overflow-hidden">
                 <div
                     tabIndex={0}
                     role="region"
@@ -431,7 +432,7 @@ export default function AdminDashboardClient({
                     className="table-wrapper"
                 >
                     <table className="text-left">
-                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
+                        <thead className="bg-slate-50/90 backdrop-blur-md text-slate-500 text-xs uppercase tracking-wider">
                             <tr>
                                 <th scope="col" className="px-5 py-3.5 font-semibold border-b border-slate-200">
                                     Empleado
@@ -539,7 +540,7 @@ export default function AdminDashboardClient({
         <div className="space-y-6">
             <div className={`grid grid-cols-1 ${isSuperAdmin ? "lg:grid-cols-2" : ""} gap-6`}>
                 {isSuperAdmin && (
-                    <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                    <section className="glass-card rounded-3xl p-6">
                         <div className="flex items-center gap-2.5 mb-1">
                             <div className="w-8 h-8 rounded-lg bg-indigo-50 border border-indigo-200 flex items-center justify-center">
                                 <ShieldPlus className="w-4 h-4 text-indigo-700" aria-hidden="true" />
@@ -564,17 +565,18 @@ export default function AdminDashboardClient({
                         {adminInviteState.success && (
                             <div
                                 role="status"
-                                className="flex items-start gap-2 p-3 mb-4 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl break-all"
+                                className="p-3.5 mb-4 text-xs text-emerald-900 bg-emerald-50/90 border border-emerald-200 rounded-xl"
                             >
-                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-                                <div>
-                                    <p>{adminInviteState.success}</p>
-                                    {adminInviteState.devInviteUrl && (
-                                        <p className="mt-1.5 text-blue-700 font-medium">
-                                            [DEV] Link de activación: {adminInviteState.devInviteUrl}
-                                        </p>
-                                    )}
+                                <div className="flex items-start gap-2">
+                                    <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                    <p className="font-medium">{adminInviteState.success}</p>
                                 </div>
+                                {adminInviteState.devInviteUrl && (
+                                    <CopyLinkBox
+                                        url={adminInviteState.devInviteUrl}
+                                        warning={adminInviteState.warning}
+                                    />
+                                )}
                             </div>
                         )}
 
@@ -635,7 +637,7 @@ export default function AdminDashboardClient({
                     </section>
                 )}
 
-                <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <section className="glass-card rounded-3xl p-6">
                     <div className="flex items-center gap-2.5 mb-1">
                         <div className="w-8 h-8 rounded-lg bg-blue-50 border border-blue-200 flex items-center justify-center">
                             <UserPlus className="w-4 h-4 text-blue-700" aria-hidden="true" />
@@ -660,17 +662,18 @@ export default function AdminDashboardClient({
                     {empInviteState.success && (
                         <div
                             role="status"
-                            className="flex items-start gap-2 p-3 mb-4 text-xs text-emerald-800 bg-emerald-50 border border-emerald-200 rounded-xl break-all"
+                            className="p-3.5 mb-4 text-xs text-emerald-900 bg-emerald-50/90 border border-emerald-200 rounded-xl"
                         >
-                            <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
-                            <div>
-                                <p>{empInviteState.success}</p>
-                                {empInviteState.devInviteUrl && (
-                                    <p className="mt-1.5 text-blue-700 font-medium">
-                                        [DEV] Link de activación: {empInviteState.devInviteUrl}
-                                    </p>
-                                )}
+                            <div className="flex items-start gap-2">
+                                <CheckCircle2 className="w-4 h-4 text-emerald-600 shrink-0 mt-0.5" aria-hidden="true" />
+                                <p className="font-medium">{empInviteState.success}</p>
                             </div>
+                            {empInviteState.devInviteUrl && (
+                                <CopyLinkBox
+                                    url={empInviteState.devInviteUrl}
+                                    warning={empInviteState.warning}
+                                />
+                            )}
                         </div>
                     )}
 
@@ -740,7 +743,7 @@ export default function AdminDashboardClient({
             </div>
 
             {isSuperAdmin && (
-                <section className="bg-white border border-slate-200 rounded-2xl p-6 shadow-[0_1px_2px_rgba(15,23,42,0.04)]">
+                <section className="glass-card rounded-3xl p-6">
                     <div className="flex items-center gap-2.5 mb-4">
                         <div className="w-8 h-8 rounded-lg bg-slate-100 border border-slate-200 flex items-center justify-center">
                             <Building2 className="w-4 h-4 text-slate-700" aria-hidden="true" />
@@ -800,7 +803,7 @@ export default function AdminDashboardClient({
                 </section>
             )}
 
-            <section className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+            <section className="glass-card rounded-3xl overflow-hidden">
                 <div className="px-5 py-4 border-b border-slate-200 flex justify-between items-center">
                     <h3 className="text-sm font-semibold text-slate-900">Historial de invitaciones</h3>
                     <span className="text-xs text-slate-500 tabular-nums">{activeInvitesCount} activa(s)</span>
@@ -812,7 +815,7 @@ export default function AdminDashboardClient({
                     className="table-wrapper"
                 >
                     <table className="text-left">
-                        <thead className="bg-slate-50 text-slate-500 text-xs uppercase tracking-wider">
+                        <thead className="bg-slate-50/90 backdrop-blur-md text-slate-500 text-xs uppercase tracking-wider">
                             <tr>
                                 <th scope="col" className="px-5 py-3 font-semibold border-b border-slate-200">
                                     Invitado

@@ -7,11 +7,40 @@ import TurnstileWidget from "@/components/auth/TurnstileWidget";
 import Link from "next/link";
 import { AlertCircle, Eye, EyeOff, Lock } from "lucide-react";
 
-export default function LoginForm() {
+export interface LoginFormTelemetryProps {
+    showPassword?: boolean;
+    onToggleShowPassword?: () => void;
+    onEmailFocusChange?: (focused: boolean) => void;
+    onEmailLengthChange?: (length: number) => void;
+    onPasswordFocusChange?: (focused: boolean) => void;
+    onPasswordTyping?: (length: number) => void;
+    mobileHeaderSlot?: React.ReactNode;
+}
+
+export default function LoginForm({
+    showPassword: controlledShowPassword,
+    onToggleShowPassword,
+    onEmailFocusChange,
+    onEmailLengthChange,
+    onPasswordFocusChange,
+    onPasswordTyping,
+    mobileHeaderSlot,
+}: LoginFormTelemetryProps) {
     const [error, setError] = useState("");
     const [loading, setLoading] = useState(false);
-    const [showPassword, setShowPassword] = useState(false);
+    const [internalShowPassword, setInternalShowPassword] = useState(false);
     const submittingRef = useRef(false);
+
+    const isVisible =
+        controlledShowPassword !== undefined ? controlledShowPassword : internalShowPassword;
+
+    function handleTogglePassword() {
+        if (onToggleShowPassword) {
+            onToggleShowPassword();
+        } else {
+            setInternalShowPassword((prev) => !prev);
+        }
+    }
 
     async function handleSubmit(e: React.FormEvent<HTMLFormElement>) {
         e.preventDefault();
@@ -32,7 +61,6 @@ export default function LoginForm() {
                 setLoading(false);
                 submittingRef.current = false;
             } else {
-                // Mantener bloqueado mientras navega a /dashboard
                 window.location.href = "/dashboard";
             }
         } catch {
@@ -43,20 +71,22 @@ export default function LoginForm() {
     }
 
     return (
-        <div className="w-full rounded-2xl bg-white border border-slate-200/90 p-8 sm:p-9 shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="w-full glass-card rounded-3xl p-8 sm:p-9">
+            {mobileHeaderSlot}
+
             <div className="mb-7">
-                <h2 className="text-2xl font-semibold tracking-tight text-slate-900">
-                    Iniciar sesión
-                </h2>
-                <p className="text-slate-500 mt-1.5 text-sm">
-                    Accede con tu correo electrónico corporativo.
+                <h1 className="text-2xl sm:text-[1.65rem] font-semibold tracking-tight text-slate-900">
+                    Bienvenido de nuevo
+                </h1>
+                <p className="text-slate-600 mt-1.5 text-sm">
+                    Ingresa con tu correo electrónico corporativo para continuar.
                 </p>
             </div>
 
             {error && (
                 <div
                     role="alert"
-                    className="flex items-start gap-2.5 p-3.5 mb-5 text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
+                    className="flex items-start gap-2.5 p-3.5 mb-5 text-sm text-rose-800 bg-rose-50/90 border border-rose-200 rounded-xl backdrop-blur-sm"
                 >
                     <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
                     <span>{error}</span>
@@ -80,7 +110,10 @@ export default function LoginForm() {
                         enterKeyHint="next"
                         placeholder="nombre@empresa.com"
                         required
-                        className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                        onFocus={() => onEmailFocusChange?.(true)}
+                        onBlur={() => onEmailFocusChange?.(false)}
+                        onChange={(e) => onEmailLengthChange?.(e.target.value.length)}
+                        className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                     />
                 </div>
 
@@ -94,30 +127,44 @@ export default function LoginForm() {
                         </label>
                         <Link
                             href="/forgot-password"
-                            className="text-xs font-medium text-blue-700 hover:text-blue-800 transition"
+                            className="text-xs font-medium text-blue-700 hover:text-blue-900 transition"
                         >
                             ¿Olvidaste tu contraseña?
                         </Link>
                     </div>
                     <div className="relative">
                         <input
-                            type={showPassword ? "text" : "password"}
+                            type={isVisible ? "text" : "password"}
                             id="password"
                             name="password"
                             autoComplete="current-password"
                             enterKeyHint="done"
-                            placeholder="••••••••••••"
+                            placeholder={isVisible ? "Tu contraseña visible" : "••••••••••••"}
                             required
-                            className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl pl-3.5 pr-10 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                            onFocus={() => onPasswordFocusChange?.(true)}
+                            onBlur={() => onPasswordFocusChange?.(false)}
+                            onInput={(e) =>
+                                onPasswordTyping?.((e.target as HTMLInputElement).value.length)
+                            }
+                            className="w-full glass-input rounded-xl pl-3.5 pr-12 py-2.5 text-sm"
                         />
                         <button
                             type="button"
-                            aria-pressed={showPassword}
-                            aria-label={showPassword ? "Ocultar contraseña" : "Mostrar contraseña"}
-                            onClick={() => setShowPassword((prev) => !prev)}
-                            className="absolute right-2.5 top-1/2 -translate-y-1/2 p-1 rounded-md text-slate-400 hover:text-slate-700 transition"
+                            aria-pressed={isVisible}
+                            aria-label={isVisible ? "Ocultar contraseña" : "Mostrar contraseña"}
+                            title={isVisible ? "Ocultar contraseña" : "Mostrar contraseña"}
+                            onMouseDown={(e) => {
+                                // Evita que el input pierda foco al hacer clic en el botón del ojo
+                                e.preventDefault();
+                            }}
+                            onClick={handleTogglePassword}
+                            className={`absolute right-2 top-1/2 -translate-y-1/2 z-20 p-2 rounded-lg cursor-pointer transition ${
+                                isVisible
+                                    ? "text-blue-700 bg-blue-100 hover:bg-blue-200/80"
+                                    : "text-slate-500 hover:text-slate-800 hover:bg-slate-200/60"
+                            }`}
                         >
-                            {showPassword ? (
+                            {isVisible ? (
                                 <EyeOff className="w-4 h-4" aria-hidden="true" />
                             ) : (
                                 <Eye className="w-4 h-4" aria-hidden="true" />
@@ -131,7 +178,7 @@ export default function LoginForm() {
                 <GlowButton
                     type="submit"
                     variant="primary"
-                    className="w-full mt-2 py-2.5"
+                    className="w-full mt-2 py-3"
                     disabled={loading}
                     aria-busy={loading}
                 >
@@ -139,7 +186,7 @@ export default function LoginForm() {
                 </GlowButton>
             </form>
 
-            <div className="mt-6 pt-5 border-t border-slate-100 flex items-center justify-center gap-2 text-xs text-slate-500">
+            <div className="mt-6 pt-5 border-t border-slate-200/70 flex items-center justify-center gap-2 text-xs text-slate-500">
                 <Lock className="w-3.5 h-3.5 text-slate-400 shrink-0" aria-hidden="true" />
                 <span>Acceso exclusivo mediante invitación de tu administrador.</span>
             </div>

@@ -1,20 +1,26 @@
 import type { NextConfig } from "next";
 
-const isProd = process.env.NODE_ENV === "production";
+const isDev = process.env.NODE_ENV !== "production";
+// Activar HSTS y upgrade-insecure-requests solo cuando el despliegue corre sobre HTTPS real (ej. Vercel o APP_URL https://),
+// nunca sobre http://localhost para no bloquear la carga de scripts JS/_next/static en pruebas locales.
+const isHttpsDeployment =
+  !isDev &&
+  (process.env.VERCEL === "1" ||
+    Boolean(process.env.APP_URL?.trim().startsWith("https://")));
 
 const cspDirectives = [
   "default-src 'self'",
-  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isProd ? "" : " 'unsafe-eval'"}`,
+  `script-src 'self' 'unsafe-inline' https://challenges.cloudflare.com${isDev ? " 'unsafe-eval'" : ""}`,
   "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: blob:",
   "font-src 'self' data:",
-  "connect-src 'self' https://challenges.cloudflare.com",
+  `connect-src 'self' https://challenges.cloudflare.com${isDev ? " ws: wss:" : ""}`,
   "frame-src https://challenges.cloudflare.com",
   "object-src 'none'",
   "base-uri 'self'",
   "form-action 'self'",
   "frame-ancestors 'none'",
-  ...(isProd ? ["upgrade-insecure-requests"] : []),
+  ...(isHttpsDeployment ? ["upgrade-insecure-requests"] : []),
 ].join("; ");
 
 const securityHeaders = [
@@ -42,7 +48,7 @@ const securityHeaders = [
     key: "X-DNS-Prefetch-Control",
     value: "off",
   },
-  ...(isProd
+  ...(isHttpsDeployment
     ? [
         {
           key: "Strict-Transport-Security",

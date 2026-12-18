@@ -3,30 +3,25 @@
 :root {
   color-scheme: light;
 
-  /* Corporate Minimalist Design Tokens */
-  --background: #f8fafc;
-  --surface: #ffffff;
-  --surface-subtle: #f1f5f9;
+  /* Corporate Glassmorphism Design Tokens */
+  --background: #eef3f9;
+  --surface: rgba(255, 255, 255, 0.78);
+  --surface-strong: rgba(255, 255, 255, 0.9);
+  --surface-subtle: rgba(241, 245, 249, 0.72);
   --foreground: #0f172a;
   --muted: #475569;
-  --border: #cbd5e1;
-  --border-subtle: #e2e8f0;
+  --border: rgba(148, 163, 184, 0.38);
+  --border-subtle: rgba(255, 255, 255, 0.82);
 
-  /* Executive Navy / Indigo Accent */
+  /* Executive Deep Blue / Cyan / Violet Accents */
   --primary: #1d4ed8;
-  --primary-hover: #1e40af;
-  --primary-soft: #eff6ff;
+  --primary-hover: #1e3a8a;
+  --primary-soft: rgba(219, 234, 254, 0.7);
 
   /* Backward-compatible semantic aliases */
   --electric-blue: #1d4ed8;
   --metallic-blue: #334155;
-  --deep-bg: #0f172a;
-
-  /* React Day Picker v9 Corporate Overrides */
-  --rdp-accent-color: #1d4ed8;
-  --rdp-accent-background-color: #dbeafe;
-  --rdp-range_middle-background-color: #eff6ff;
-  --rdp-range_middle-color: #1e3a8a;
+  --deep-bg: #071024;
 }
 
 body {
@@ -37,19 +32,296 @@ body {
   -moz-osx-font-smoothing: grayscale;
 }
 
-/* Native <dialog> modal scroll containment & styling (modern-web-guidance: dialog) */
+/* Ambient Corporate Mesh Canvas for Internal App Views */
+.bg-app-mesh {
+  background-color: #eef3f9;
+  background-image:
+    radial-gradient(at 8% 6%, rgba(29, 78, 216, 0.10) 0px, transparent 48%),
+    radial-gradient(at 92% 10%, rgba(8, 145, 178, 0.10) 0px, transparent 45%),
+    radial-gradient(at 85% 90%, rgba(76, 29, 149, 0.08) 0px, transparent 50%),
+    radial-gradient(at 15% 88%, rgba(37, 99, 235, 0.07) 0px, transparent 48%);
+  background-attachment: fixed;
+}
+
+/* Frosted Glass Navigation Bar */
+.glass-nav {
+  background: rgba(255, 255, 255, 0.72);
+  backdrop-filter: blur(22px) saturate(170%);
+  -webkit-backdrop-filter: blur(22px) saturate(170%);
+  border-bottom: 1px solid rgba(255, 255, 255, 0.85);
+  box-shadow:
+    0 1px 0 rgba(148, 163, 184, 0.22),
+    0 8px 28px -10px rgba(15, 23, 42, 0.06);
+}
+
+/* Frosted Glass Card */
+.glass-card {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.86) 0%,
+    rgba(255, 255, 255, 0.68) 100%
+  );
+  backdrop-filter: blur(20px) saturate(160%);
+  -webkit-backdrop-filter: blur(20px) saturate(160%);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  box-shadow:
+    0 12px 34px -10px rgba(15, 23, 42, 0.08),
+    0 2px 8px -2px rgba(15, 23, 42, 0.04),
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 0 0 1px rgba(148, 163, 184, 0.18);
+  transition:
+    box-shadow 220ms ease,
+    border-color 220ms ease,
+    transform 220ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.glass-card-interactive:hover {
+  border-color: rgba(255, 255, 255, 0.98);
+  box-shadow:
+    0 18px 42px -12px rgba(29, 78, 216, 0.13),
+    0 4px 12px -2px rgba(15, 23, 42, 0.05),
+    inset 0 1px 0 rgba(255, 255, 255, 1),
+    0 0 0 1px rgba(59, 130, 246, 0.24);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .glass-card-interactive:hover {
+    transform: translateY(-2px);
+  }
+}
+
+/* Subtle Frosted Sub-panel */
+.glass-subtle {
+  background: rgba(248, 250, 252, 0.68);
+  backdrop-filter: blur(12px);
+  -webkit-backdrop-filter: blur(12px);
+  border: 1px solid rgba(226, 232, 240, 0.85);
+}
+
+/* ==========================================================================
+   LIQUID GLASS MENU & BUTTON SYSTEM (Refractive Droplet + Specular Caustics)
+   ========================================================================== */
+
+/* Pista contenedora del menú Liquid Glass (sin backdrop-filter anidado para no bloquear el Backdrop Root en Chromium) */
+.liquid-glass-track {
+  position: relative;
+  isolation: isolate;
+  background: linear-gradient(
+    180deg,
+    rgba(226, 232, 240, 0.48) 0%,
+    rgba(248, 250, 252, 0.62) 100%
+  );
+  border: 1px solid rgba(255, 255, 255, 0.92);
+  box-shadow:
+    inset 0 1.5px 3px rgba(15, 23, 42, 0.07),
+    inset 0 -1px 0 rgba(255, 255, 255, 0.9),
+    0 4px 14px -4px rgba(15, 23, 42, 0.06),
+    0 0 0 1px rgba(148, 163, 184, 0.24);
+}
+
+/* Gota / cápsula deslizante de cristal líquido con cáustica refractiva bajo el cursor */
+.liquid-glass-droplet {
+  --lx: 50%;
+  --ly: 50%;
+  background:
+    radial-gradient(
+      115px circle at var(--lx) var(--ly),
+      rgba(255, 255, 255, 0.98) 0%,
+      rgba(165, 243, 252, 0.42) 38%,
+      rgba(129, 140, 248, 0.16) 72%,
+      transparent 100%
+    ),
+    linear-gradient(
+      165deg,
+      rgba(255, 255, 255, 0.92) 0%,
+      rgba(240, 249, 255, 0.72) 52%,
+      rgba(238, 242, 255, 0.84) 100%
+    );
+  backdrop-filter: blur(14px) saturate(190%);
+  -webkit-backdrop-filter: blur(14px) saturate(190%);
+  border: 1px solid rgba(255, 255, 255, 0.98);
+  box-shadow:
+    inset 0 1.5px 0.5px rgba(255, 255, 255, 1),
+    inset 0 -1.5px 2px rgba(14, 116, 144, 0.24),
+    inset 1px 0 1px rgba(255, 255, 255, 0.9),
+    inset -1px 0 1px rgba(255, 255, 255, 0.75),
+    0 8px 20px -6px rgba(29, 78, 216, 0.24),
+    0 2px 6px -1px rgba(6, 182, 212, 0.16),
+    0 0 0 1px rgba(56, 189, 248, 0.30);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liquid-glass-droplet[data-ready="true"] {
+    transition:
+      transform 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      width 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      height 300ms cubic-bezier(0.22, 1, 0.36, 1),
+      opacity 180ms ease;
+  }
+}
+
+/* Indicador accesible de pestaña seleccionada basado en aria-selected (WCAG 1.4.1 + forced-colors) */
+.liquid-tab[role="tab"] {
+  position: relative;
+  color: #475569;
+}
+
+.liquid-tab[role="tab"]:hover {
+  color: #0f172a;
+}
+
+.liquid-tab[role="tab"][aria-selected="true"] {
+  color: #1e3a8a;
+}
+
+.liquid-tab[role="tab"][aria-selected="true"]::after {
+  content: "";
+  position: absolute;
+  inset-inline: 1rem;
+  inset-block-end: 0.25rem;
+  border-block-end: 2px solid #1d4ed8;
+  border-radius: 9999px;
+  pointer-events: none;
+}
+
+@media (forced-colors: active) {
+  .liquid-glass-droplet {
+    border: 2px solid Highlight;
+    background: transparent;
+  }
+  .liquid-tab[role="tab"][aria-selected="true"]::after {
+    border-block-end-color: CanvasText;
+  }
+}
+
+/* Botones individuales de barra/menú con hover Liquid Glass refractivo */
+.liquid-glass-btn {
+  position: relative;
+  overflow: hidden;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.82) 0%,
+    rgba(248, 250, 252, 0.58) 100%
+  );
+  backdrop-filter: blur(14px) saturate(170%);
+  -webkit-backdrop-filter: blur(14px) saturate(170%);
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.95),
+    0 2px 8px -2px rgba(15, 23, 42, 0.06),
+    0 0 0 1px rgba(148, 163, 184, 0.28);
+  transition:
+    background 220ms ease,
+    border-color 220ms ease,
+    box-shadow 220ms ease,
+    color 180ms ease,
+    transform 200ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+/* Destello líquido especular al pasar el cursor */
+.liquid-glass-btn::before {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(
+    115deg,
+    transparent 15%,
+    rgba(255, 255, 255, 0.85) 45%,
+    rgba(103, 232, 249, 0.38) 55%,
+    transparent 82%
+  );
+  transform: translateX(-115%);
+  transition: transform 520ms cubic-bezier(0.22, 1, 0.36, 1);
+  pointer-events: none;
+}
+
+.liquid-glass-btn:hover:not(:disabled) {
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.95) 0%,
+    rgba(224, 242, 254, 0.72) 55%,
+    rgba(238, 242, 255, 0.78) 100%
+  );
+  border-color: #ffffff;
+  box-shadow:
+    inset 0 1.5px 1px rgba(255, 255, 255, 1),
+    inset 0 -1px 2px rgba(14, 116, 144, 0.2),
+    0 10px 24px -6px rgba(29, 78, 216, 0.22),
+    0 2px 6px -1px rgba(6, 182, 212, 0.16),
+    0 0 0 1px rgba(56, 189, 248, 0.38);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .liquid-glass-btn:hover:not(:disabled) {
+    transform: translateY(-1px);
+  }
+  .liquid-glass-btn:hover:not(:disabled)::before {
+    transform: translateX(115%);
+  }
+  .liquid-glass-btn:active:not(:disabled) {
+    transform: translateY(0px) scale(0.98);
+  }
+}
+
+/* Frosted Inputs with >= 3:1 accessible boundary contrast */
+.glass-input {
+  background: rgba(255, 255, 255, 0.82);
+  border: 1px solid #94a3b8;
+  color: #0f172a;
+  transition:
+    border-color 160ms ease,
+    box-shadow 160ms ease,
+    background-color 160ms ease;
+}
+
+.glass-input::placeholder {
+  color: #64748b;
+}
+
+.glass-input:hover:not(:disabled) {
+  background: rgba(255, 255, 255, 0.95);
+  border-color: #64748b;
+}
+
+.glass-input:focus {
+  outline: none;
+  background: #ffffff;
+  border-color: #1d4ed8;
+  box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.14);
+}
+
+/* Native <dialog> Glass Modal + Top-Layer Entry/Exit Animations */
 dialog.corp-dialog {
   padding: 0;
-  border: 1px solid var(--border-subtle);
-  border-radius: 1rem;
-  background: var(--surface);
+  border: 1px solid rgba(255, 255, 255, 0.88);
+  border-radius: 1.25rem;
+  background: linear-gradient(
+    145deg,
+    rgba(255, 255, 255, 0.92) 0%,
+    rgba(248, 250, 252, 0.84) 100%
+  );
+  backdrop-filter: blur(26px) saturate(180%);
+  -webkit-backdrop-filter: blur(26px) saturate(180%);
   color: var(--foreground);
-  box-shadow: 0 24px 48px -12px rgba(15, 23, 42, 0.18), 0 4px 16px -4px rgba(15, 23, 42, 0.08);
-  max-width: min(32rem, calc(100vw - 2rem));
+  box-shadow:
+    0 28px 60px -12px rgba(15, 23, 42, 0.24),
+    0 4px 16px -4px rgba(15, 23, 42, 0.08),
+    0 0 0 1px rgba(148, 163, 184, 0.25);
+  max-width: min(33rem, calc(100vw - 2rem));
   width: 100%;
   max-height: calc(100dvh - 2rem);
   margin: auto;
   overflow: auto;
+
+  opacity: 0;
+  transition-property: opacity, transform, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  transition-behavior: allow-discrete;
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(0.95) translateY(6px);
+  }
 }
 
 dialog.corp-dialog:modal {
@@ -57,10 +329,105 @@ dialog.corp-dialog:modal {
 }
 
 dialog.corp-dialog::backdrop {
-  background: rgba(15, 23, 42, 0.45);
-  backdrop-filter: blur(4px);
+  background-color: rgba(7, 16, 36, 0);
+  backdrop-filter: blur(6px);
+  -webkit-backdrop-filter: blur(6px);
   overflow: hidden;
   overscroll-behavior: contain;
+  transition-property: background-color, display, overlay;
+  transition-duration: 0.24s;
+  transition-timing-function: ease-out;
+  transition-behavior: allow-discrete;
+}
+
+dialog.corp-dialog[open]:where(:not([data-closing])) {
+  opacity: 1;
+
+  @starting-style {
+    opacity: 0;
+  }
+
+  @media (prefers-reduced-motion: no-preference) {
+    transform: scale(1) translateY(0);
+
+    @starting-style {
+      transform: scale(0.95) translateY(6px);
+    }
+  }
+}
+
+dialog.corp-dialog[open]:where(:not([data-closing]))::backdrop {
+  background-color: rgba(7, 16, 36, 0.45);
+
+  @starting-style {
+    background-color: rgba(7, 16, 36, 0);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  dialog.corp-dialog,
+  dialog.corp-dialog::backdrop {
+    transition-duration: 0.1s;
+  }
+}
+
+/* Ocultar el botón nativo duplicado de Edge/Windows en inputs de contraseña */
+input::-ms-reveal,
+input::-ms-clear {
+  display: none;
+}
+
+/* Animaciones orgánicas de Guardian Eyes y fallback líquido */
+@keyframes guardian-float {
+  0%, 100% {
+    transform: translateY(0px);
+  }
+  50% {
+    transform: translateY(-7px);
+  }
+}
+
+@keyframes guardian-ripple {
+  0% {
+    transform: scale(0.94);
+    opacity: 0.7;
+  }
+  100% {
+    transform: scale(1.32);
+    opacity: 0;
+  }
+}
+
+@keyframes liquid-fallback-drift {
+  0%, 100% {
+    background-position: 0% 50%;
+  }
+  50% {
+    background-position: 100% 50%;
+  }
+}
+
+.animate-guardian-float {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: guardian-float 4.8s ease-in-out infinite;
+  }
+}
+
+.animate-guardian-ripple {
+  @media (prefers-reduced-motion: no-preference) {
+    animation: guardian-ripple 650ms cubic-bezier(0.16, 1, 0.3, 1) forwards;
+  }
+}
+
+.animate-liquid-fallback {
+  background: radial-gradient(circle at 20% 25%, rgba(6, 182, 212, 0.42), transparent 45%),
+              radial-gradient(circle at 80% 30%, rgba(91, 33, 182, 0.48), transparent 50%),
+              radial-gradient(circle at 50% 80%, rgba(29, 78, 216, 0.52), transparent 55%),
+              linear-gradient(135deg, #04091a 0%, #0d1f4d 50%, #1f0d47 100%);
+  background-size: 180% 180%;
+  @media (prefers-reduced-motion: no-preference) {
+    animation: liquid-fallback-drift 10s ease-in-out infinite;
+  }
 }
 
 /* Responsive table wrapper (modern-web-guidance: responsive-table) */
@@ -83,11 +450,11 @@ dialog.corp-dialog::backdrop {
   z-index: 2;
 }
 
-/* React Day Picker v9 Corporate Styling */
+/* React Day Picker v9 Corporate Glass Styling */
 .rdp-root {
   --rdp-accent-color: #1d4ed8;
   --rdp-accent-background-color: #dbeafe;
-  --rdp-range_middle-background-color: #dbeafe;
+  --rdp-range_middle-background-color: rgba(219, 234, 254, 0.85);
   --rdp-range_middle-color: #1e3a8a;
   --rdp-range_start-date-background-color: #1d4ed8;
   --rdp-range_start-color: #ffffff;
@@ -119,17 +486,17 @@ dialog.corp-dialog::backdrop {
 
 .rdp-root .rdp-button_previous,
 .rdp-root .rdp-button_next {
-  border: 1px solid #e2e8f0;
+  border: 1px solid rgba(148, 163, 184, 0.4);
   border-radius: 0.5rem;
-  background-color: #ffffff;
+  background-color: rgba(255, 255, 255, 0.8);
   color: #475569;
   transition: background-color 0.15s ease, color 0.15s ease, border-color 0.15s ease;
 }
 
 .rdp-root .rdp-button_previous:hover:not(:disabled),
 .rdp-root .rdp-button_next:hover:not(:disabled) {
-  background-color: #f8fafc;
-  border-color: #cbd5e1;
+  background-color: #ffffff;
+  border-color: #94a3b8;
   color: #0f172a;
 }
 
@@ -143,11 +510,11 @@ dialog.corp-dialog::backdrop {
 .rdp-root .rdp-day_button {
   font-size: 0.875rem;
   font-variant-numeric: tabular-nums;
-  transition: background-color 0.12s ease, color 0.12s ease;
+  transition: background-color 0.12s ease, color 0.12s ease, scale 0.12s ease;
 }
 
 .rdp-root .rdp-day:not(.rdp-selected):not(.rdp-disabled) .rdp-day_button:hover {
-  background-color: #f1f5f9;
+  background-color: rgba(226, 232, 240, 0.7);
 }
 
 .rdp-root .rdp-selected {
@@ -160,10 +527,19 @@ dialog.corp-dialog::backdrop {
   opacity: 0.6;
 }
 
-/* Forced Colors Mode accessibility fallback (modern-web-guidance: color) */
+/* Global accessible focus ring & natural press feedback */
+:where(a, button, input, select, textarea, summary, [tabindex]):focus-visible {
+  outline: 2px solid #1d4ed8;
+  outline-offset: 2px;
+}
+
+/* Forced Colors Mode accessibility fallback */
 @media (forced-colors: active) {
-  dialog.corp-dialog {
+  dialog.corp-dialog,
+  .glass-card,
+  .glass-nav {
     border: 2px solid CanvasText;
+    background: Canvas;
   }
   button,
   input,

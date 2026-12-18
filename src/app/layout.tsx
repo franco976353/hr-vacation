@@ -26,7 +26,7 @@ export const metadata: Metadata = {
         url: "/og-image.png",
         width: 1200,
         height: 630,
-        alt: "HR Vacation - Gestión Corporativa de Licencias",
+        alt: "HR Vacation - Gestión Corporativa de Licencias.",
       },
     ],
     locale: "es_AR",
@@ -34,8 +34,8 @@ export const metadata: Metadata = {
   },
   twitter: {
     card: "summary_large_image",
-    title: "HR Vacation · Gestión Corporativa de Licencias",
-    description: "Plataforma corporativa de gestión de vacaciones y licencias de personal",
+    title: "HR Vacation · Gestión Corporativa de Licencias vacacionales, enfermedad y más.",
+    description: "Plataforma corporativa de gestión de vacaciones y licencias de personal. ",
     images: ["/og-image.png"],
   },
 };

@@ -7,7 +7,7 @@ export const metadata: Metadata = {
 
 export default function ForgotPasswordPage() {
     return (
-        <div className="min-h-screen flex items-center justify-center bg-slate-50 p-4">
+        <div className="min-h-screen flex items-center justify-center bg-app-mesh p-4">
             <div className="w-full max-w-md">
                 <ForgotPasswordForm />
             </div>

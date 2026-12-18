@@ -39,7 +39,7 @@ export default function ForgotPasswordForm() {
     }
 
     return (
-        <div className="w-full rounded-2xl bg-white border border-slate-200 p-8 shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="w-full rounded-3xl glass-card p-8">
             <div className="mb-6">
                 <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
                     Recuperar contraseña
@@ -81,7 +81,7 @@ export default function ForgotPasswordForm() {
                         enterKeyHint="done"
                         placeholder="nombre@empresa.com"
                         required
-                        className="w-full bg-white text-slate-900 placeholder:text-slate-400 border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                        className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                     />
                 </div>
 

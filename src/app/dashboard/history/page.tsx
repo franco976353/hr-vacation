@@ -1,8 +1,9 @@
-import { getCurrentUser } from "@/lib/auth-guards";
+import { getCurrentUser, isAdminRole, isSuperAdminRole } from "@/lib/auth-guards";
 import { prisma } from "@/lib/prisma";
+import LiquidGlassNav from "@/components/ui/LiquidGlassNav";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { ArrowLeft, Clock, CheckCircle2, XCircle } from "lucide-react";
+import { ArrowLeft, CalendarCheck2, Clock, CheckCircle2, XCircle } from "lucide-react";
 
 export default async function HistoryPage() {
     const currentUser = await getCurrentUser();
@@ -24,21 +25,29 @@ export default async function HistoryPage() {
     });
 
     return (
-        <div className="min-h-screen bg-slate-50 text-slate-900">
-            <header className="sticky top-0 z-30 bg-white/95 backdrop-blur-sm border-b border-slate-200">
-                <div className="max-w-5xl mx-auto px-4 sm:px-6 h-16 flex items-center justify-between">
+        <div className="min-h-screen bg-app-mesh text-slate-900">
+            <header className="sticky top-0 z-30 glass-nav">
+                <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+                    <div className="flex items-center gap-6">
+                        <Link href="/dashboard" className="flex items-center gap-2.5 group">
+                            <div className="w-8 h-8 rounded-xl bg-gradient-to-br from-blue-700 to-cyan-700 flex items-center justify-center shadow-sm transition-transform duration-200 group-hover:scale-105">
+                                <CalendarCheck2 className="w-4 h-4 text-white" aria-hidden="true" />
+                            </div>
+                            <span className="font-semibold tracking-tight text-slate-900 text-sm sm:text-base">
+                                HR Vacation
+                            </span>
+                        </Link>
+                        <LiquidGlassNav
+                            showAdmin={isAdminRole(currentUser.role)}
+                            isSuperAdmin={isSuperAdminRole(currentUser.role)}
+                        />
+                    </div>
                     <Link
                         href="/dashboard"
-                        className="inline-flex items-center gap-2 text-sm font-medium text-slate-600 hover:text-slate-900 transition"
+                        className="liquid-glass-btn inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-950"
                     >
-                        <ArrowLeft className="w-4 h-4" aria-hidden="true" />
+                        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
                         Volver al panel
-                    </Link>
-                    <Link
-                        href="/dashboard/request"
-                        className="px-3.5 py-2 rounded-lg bg-blue-700 hover:bg-blue-800 text-white text-xs font-medium transition"
-                    >
-                        Nueva solicitud
                     </Link>
                 </div>
             </header>
@@ -53,7 +62,7 @@ export default async function HistoryPage() {
                     </p>
                 </div>
 
-                <main className="bg-white border border-slate-200 rounded-2xl shadow-[0_1px_2px_rgba(15,23,42,0.04)] overflow-hidden">
+                <main className="glass-card rounded-3xl overflow-hidden">
                     <div
                         tabIndex={0}
                         role="region"
@@ -61,7 +70,7 @@ export default async function HistoryPage() {
                         className="table-wrapper"
                     >
                         <table className="text-left">
-                            <thead className="bg-slate-50 border-b border-slate-200 text-slate-500 text-xs uppercase tracking-wider">
+                            <thead className="bg-slate-50/90 backdrop-blur-md border-b border-slate-200/80 text-slate-500 text-xs uppercase tracking-wider">
                                 <tr>
                                     <th scope="col" className="px-6 py-3.5 font-semibold border-b border-slate-200">
                                         Asunto

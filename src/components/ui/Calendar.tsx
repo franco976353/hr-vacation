@@ -14,7 +14,7 @@ export function Calendar({
     ...props
 }: CalendarProps) {
     return (
-        <div className="p-6 bg-white rounded-2xl border border-slate-200 shadow-[0_1px_2px_rgba(15,23,42,0.04)] flex justify-center">
+        <div className="p-6 glass-card rounded-3xl flex justify-center">
             <DayPicker
                 locale={es}
                 showOutsideDays={showOutsideDays}

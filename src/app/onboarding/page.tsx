@@ -30,10 +30,10 @@ export default async function OnboardingPage() {
     }
 
     return (
-        <div className="min-h-screen bg-slate-50 flex items-center justify-center p-6 sm:p-10">
-            <main className="w-full max-w-lg bg-white border border-slate-200 rounded-2xl p-8 shadow-[0_8px_30px_rgba(15,23,42,0.06)]">
+        <div className="min-h-screen bg-app-mesh flex items-center justify-center p-6 sm:p-10">
+            <main className="w-full max-w-lg glass-card rounded-3xl p-8">
                 <div className="mb-7">
-                    <div className="w-10 h-10 rounded-xl bg-blue-600 flex items-center justify-center mb-4">
+                    <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-blue-700 to-cyan-700 flex items-center justify-center mb-4 shadow-sm">
                         <CalendarCheck2 className="w-5 h-5 text-white" aria-hidden="true" />
                     </div>
                     <h1 className="text-2xl font-semibold tracking-tight text-slate-900">
@@ -55,7 +55,7 @@ export default async function OnboardingPage() {
                                 required
                                 maxLength={80}
                                 defaultValue={userRecord?.name || ""}
-                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                                className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                             />
                         </div>
                         <div>
@@ -66,7 +66,7 @@ export default async function OnboardingPage() {
                                 required
                                 maxLength={80}
                                 defaultValue={userRecord?.surname || ""}
-                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                                className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                             />
                         </div>
                     </div>
@@ -81,7 +81,7 @@ export default async function OnboardingPage() {
                                 maxLength={100}
                                 defaultValue={userRecord?.position || ""}
                                 placeholder="Ej: Ejecutivo Comercial"
-                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                                className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                             />
                         </div>
                         <div>
@@ -102,7 +102,7 @@ export default async function OnboardingPage() {
                             <input
                                 type="date"
                                 name="birthday"
-                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                                className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                             />
                         </div>
                         <div>
@@ -111,7 +111,7 @@ export default async function OnboardingPage() {
                                 type="month"
                                 name="join_date"
                                 required
-                                className="w-full bg-white border border-slate-300 rounded-xl px-3.5 py-2.5 text-sm text-slate-900 focus:outline-none focus:border-blue-600 focus:ring-2 focus:ring-blue-600/15 transition"
+                                className="w-full glass-input rounded-xl px-3.5 py-2.5 text-sm"
                             />
                         </div>
                     </div>
