@@ -66,13 +66,12 @@ const allowedServerActionOrigins = process.env.ALLOWED_ORIGINS
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
-  experimental: allowedServerActionOrigins
-    ? {
-        serverActions: {
-          allowedOrigins: allowedServerActionOrigins,
-        },
-      }
-    : undefined,
+  experimental: {
+    serverActions: {
+      bodySizeLimit: "3mb",
+      ...(allowedServerActionOrigins ? { allowedOrigins: allowedServerActionOrigins } : {}),
+    },
+  },
   async headers() {
     return [
       {

@@ -9,7 +9,7 @@ export default async function OnboardingPage() {
     const currentUser = await getCurrentUser();
 
     if (!currentUser) {
-        redirect("/");
+        redirect("/api/auth/clear-stale-session");
     }
 
     const userRecord = await prisma.user.findUnique({

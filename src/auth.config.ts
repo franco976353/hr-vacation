@@ -29,13 +29,20 @@ export const authConfig = {
         },
     },
     callbacks: {
-        authorized({ auth, request: { nextUrl } }) {
+        authorized({ auth, request }) {
+            const { nextUrl } = request;
             const isLoggedIn = !!auth?.user;
             const pathname = nextUrl.pathname;
             const isPublicRoute = publicRoutes.includes(pathname);
 
             if (isPublicRoute) {
-                if (isLoggedIn && pathname === '/') {
+                // Nunca interceptar POST / Server Actions (ej. loginAction) ni redirecciones de limpieza de sesión expirada
+                const isNavigationGet =
+                    request.method === 'GET' &&
+                    !request.headers.get('next-action') &&
+                    !nextUrl.searchParams.has('session_expired');
+
+                if (isLoggedIn && pathname === '/' && isNavigationGet) {
                     return Response.redirect(new URL('/dashboard', nextUrl));
                 }
                 return true;

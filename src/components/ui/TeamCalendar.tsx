@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import {
     startOfMonth,
     endOfMonth,
@@ -17,7 +17,7 @@ import {
     endOfDay,
 } from "date-fns";
 import { es } from "date-fns/locale";
-import { CheckCircle2, ChevronLeft, ChevronRight, Clock } from "lucide-react";
+import { CalendarHeart, CheckCircle2, ChevronLeft, ChevronRight, Clock } from "lucide-react";
 import ModalDialog from "@/components/ui/ModalDialog";
 
 type RequestType = {
@@ -36,17 +36,29 @@ type RequestType = {
     };
 };
 
+type CalendarHoliday = {
+    id: string;
+    dateKey: string;
+    description: string;
+    kind: string;
+    organizationName?: string | null;
+};
+
 export default function TeamCalendar({
     requests,
+    holidays = [],
     isSuperAdmin = false,
 }: {
     requests: RequestType[];
+    holidays?: CalendarHoliday[];
     isSuperAdmin?: boolean;
 }) {
     const [currentDate, setCurrentDate] = useState(new Date());
-    const [selectedDay, setSelectedDay] = useState<{ date: Date; events: RequestType[] } | null>(
-        null
-    );
+    const [selectedDay, setSelectedDay] = useState<{
+        date: Date;
+        events: RequestType[];
+        holidays: CalendarHoliday[];
+    } | null>(null);
     const [orgFilter, setOrgFilter] = useState("ALL");
 
     const organizationNames = isSuperAdmin
@@ -57,6 +69,16 @@ export default function TeamCalendar({
         isSuperAdmin && orgFilter !== "ALL"
             ? requests.filter((r) => r.user.organization.name === orgFilter)
             : requests;
+
+    const holidaysByDate = useMemo(() => {
+        const map = new Map<string, CalendarHoliday[]>();
+        for (const h of holidays) {
+            const list = map.get(h.dateKey) ?? [];
+            list.push(h);
+            map.set(h.dateKey, list);
+        }
+        return map;
+    }, [holidays]);
 
     const monthStart = startOfMonth(currentDate);
     const monthEnd = endOfMonth(currentDate);
@@ -74,7 +96,7 @@ export default function TeamCalendar({
                     <h2 className="text-lg font-semibold tracking-tight text-slate-900 capitalize">
                         {format(currentDate, "MMMM yyyy", { locale: es })}
                     </h2>
-                    <div className="flex items-center gap-4 mt-1 text-xs text-slate-500">
+                    <div className="flex flex-wrap items-center gap-4 mt-1 text-xs text-slate-500">
                         <span className="inline-flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-emerald-600" aria-hidden="true" />
                             Aprobada
@@ -82,6 +104,10 @@ export default function TeamCalendar({
                         <span className="inline-flex items-center gap-1.5">
                             <span className="w-2 h-2 rounded-full bg-amber-500" aria-hidden="true" />
                             Pendiente
+                        </span>
+                        <span className="inline-flex items-center gap-1.5">
+                            <span className="w-2 h-2 rounded-full bg-indigo-600" aria-hidden="true" />
+                            Feriado
                         </span>
                     </div>
                 </div>
@@ -149,6 +175,8 @@ export default function TeamCalendar({
                 {days.map((day, idx) => {
                     const isCurrentMonth = isSameMonth(day, monthStart);
                     const isDayToday = isToday(day);
+                    const dayKey = format(day, "yyyy-MM-dd");
+                    const dayHolidays = holidaysByDate.get(dayKey) ?? [];
 
                     const dayEvents = visibleRequests.filter((req) => {
                         const reqStart = startOfDay(new Date(req.startDate));
@@ -156,18 +184,27 @@ export default function TeamCalendar({
                         return isWithinInterval(day, { start: reqStart, end: reqEnd });
                     });
 
-                    const clickable = dayEvents.length > 0;
+                    const clickable = dayEvents.length > 0 || dayHolidays.length > 0;
 
                     return (
                         <button
                             type="button"
                             key={idx}
                             disabled={!clickable}
-                            onClick={() => clickable && setSelectedDay({ date: day, events: dayEvents })}
-                            className={`text-left min-h-[76px] md:min-h-[92px] p-2 rounded-2xl border transition-all duration-200 flex flex-col justify-start ${
+                            onClick={() =>
+                                clickable &&
+                                setSelectedDay({
+                                    date: day,
+                                    events: dayEvents,
+                                    holidays: dayHolidays,
+                                })
+                            }
+                            className={`text-left min-h-[78px] md:min-h-[96px] p-2 rounded-2xl border transition-all duration-200 flex flex-col justify-start ${
                                 !isCurrentMonth
                                     ? "bg-white/35 border-white/50 text-slate-400"
-                                    : "bg-white/75 border-white/90 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.04)] text-slate-900"
+                                    : dayHolidays.length > 0
+                                      ? "bg-indigo-50/55 border-indigo-200/80 text-slate-900"
+                                      : "bg-white/75 border-white/90 shadow-[0_2px_8px_-2px_rgba(15,23,42,0.04)] text-slate-900"
                             } ${
                                 isDayToday ? "ring-2 ring-blue-600/80 border-blue-500 bg-blue-50/55" : ""
                             } ${
@@ -176,14 +213,16 @@ export default function TeamCalendar({
                                     : "cursor-default"
                             }`}
                         >
-                            <div className="flex items-center justify-between w-full mb-1.5">
+                            <div className="flex items-center justify-between w-full mb-1">
                                 <span
                                     className={`text-xs font-semibold tabular-nums w-6 h-6 inline-flex items-center justify-center rounded-md ${
                                         isDayToday
                                             ? "bg-blue-700 text-white"
-                                            : isCurrentMonth
-                                              ? "text-slate-700"
-                                              : "text-slate-400"
+                                            : dayHolidays.length > 0 && isCurrentMonth
+                                              ? "text-indigo-800 bg-indigo-100/80"
+                                              : isCurrentMonth
+                                                ? "text-slate-700"
+                                                : "text-slate-400"
                                     }`}
                                 >
                                     {format(day, "d")}
@@ -196,7 +235,16 @@ export default function TeamCalendar({
                             </div>
 
                             <div className="space-y-1 w-full overflow-hidden">
-                                {dayEvents.slice(0, 2).map((event) => {
+                                {dayHolidays.slice(0, 1).map((h) => (
+                                    <div
+                                        key={h.id}
+                                        title={h.description}
+                                        className="px-1.5 py-0.5 rounded-md text-[10px] font-medium truncate border bg-indigo-100/90 border-indigo-200 text-indigo-900"
+                                    >
+                                        {h.description}
+                                    </div>
+                                ))}
+                                {dayEvents.slice(0, dayHolidays.length > 0 ? 1 : 2).map((event) => {
                                     const isApproved = event.status === "APPROVED";
                                     return (
                                         <div
@@ -212,9 +260,9 @@ export default function TeamCalendar({
                                         </div>
                                     );
                                 })}
-                                {dayEvents.length > 2 && (
+                                {dayEvents.length + dayHolidays.length > 2 && (
                                     <div className="text-[10px] text-slate-500 font-medium pl-1">
-                                        +{dayEvents.length - 2} más
+                                        +{dayEvents.length + dayHolidays.length - 2} más
                                     </div>
                                 )}
                             </div>
@@ -234,12 +282,43 @@ export default function TeamCalendar({
                 }
                 subtitle={
                     selectedDay
-                        ? `${selectedDay.events.length} ${selectedDay.events.length === 1 ? "licencia programada" : "licencias programadas"}`
+                        ? [
+                              selectedDay.holidays.length > 0
+                                  ? `${selectedDay.holidays.length} feriado(s)`
+                                  : null,
+                              selectedDay.events.length > 0
+                                  ? `${selectedDay.events.length} ${selectedDay.events.length === 1 ? "licencia programada" : "licencias programadas"}`
+                                  : null,
+                          ]
+                              .filter(Boolean)
+                              .join(" · ")
                         : undefined
                 }
             >
                 {selectedDay && (
                     <div className="space-y-3">
+                        {selectedDay.holidays.map((h) => (
+                            <div
+                                key={h.id}
+                                className="p-3.5 rounded-xl border border-indigo-200 bg-indigo-50/80 flex items-start gap-2.5"
+                            >
+                                <CalendarHeart
+                                    className="w-4 h-4 text-indigo-700 shrink-0 mt-0.5"
+                                    aria-hidden="true"
+                                />
+                                <div>
+                                    <p className="text-sm font-semibold text-indigo-950">
+                                        {h.description}
+                                    </p>
+                                    <p className="text-xs text-indigo-700 capitalize">
+                                        {h.organizationName
+                                            ? `Día no laborable · ${h.organizationName}`
+                                            : `Feriado Argentina (${h.kind.replace("_", " ")})`}
+                                    </p>
+                                </div>
+                            </div>
+                        ))}
+
                         {selectedDay.events.map((event) => {
                             const isApproved = event.status === "APPROVED";
                             return (
@@ -281,8 +360,13 @@ export default function TeamCalendar({
                                         </span>
                                         <span className="tabular-nums">
                                             <strong className="font-medium text-slate-800">Período:</strong>{" "}
-                                            {format(new Date(event.startDate), "dd/MM/yyyy")} –{" "}
-                                            {format(new Date(event.endDate), "dd/MM/yyyy")}
+                                            {new Date(event.startDate).toLocaleDateString("es-AR", {
+                                                timeZone: "UTC",
+                                            })}{" "}
+                                            –{" "}
+                                            {new Date(event.endDate).toLocaleDateString("es-AR", {
+                                                timeZone: "UTC",
+                                            })}
                                         </span>
                                     </div>
                                 </div>

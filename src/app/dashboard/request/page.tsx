@@ -1,5 +1,10 @@
 import { getCurrentUser, isAdminRole, isSuperAdminRole } from "@/lib/auth-guards";
+import {
+    ensureAutomatedAnnualMaintenance,
+    getEffectiveHolidays,
+} from "@/lib/annual-automation";
 import LiquidGlassNav from "@/components/ui/LiquidGlassNav";
+import NotificationBellServer from "@/components/ui/NotificationBellServer";
 import Link from "next/link";
 import { redirect } from "next/navigation";
 import { ArrowLeft, CalendarCheck2 } from "lucide-react";
@@ -7,7 +12,13 @@ import RequestVacationClient from "./RequestVacationClient";
 
 export default async function RequestVacationPage() {
     const currentUser = await getCurrentUser();
-    if (!currentUser) redirect("/");
+    if (!currentUser) redirect("/api/auth/clear-stale-session");
+
+    const maint = await ensureAutomatedAnnualMaintenance();
+    const { holidays, dateKeys } = await getEffectiveHolidays({
+        organizationId: currentUser.organizationId,
+        years: [maint.currentYear, maint.nextYear, maint.nextYear + 1],
+    });
 
     return (
         <div className="min-h-screen bg-app-mesh text-slate-900">
@@ -27,13 +38,16 @@ export default async function RequestVacationPage() {
                             isSuperAdmin={isSuperAdminRole(currentUser.role)}
                         />
                     </div>
-                    <Link
-                        href="/dashboard"
-                        className="liquid-glass-btn inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-950"
-                    >
-                        <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
-                        Volver al panel
-                    </Link>
+                    <div className="flex items-center gap-2">
+                        <NotificationBellServer userId={currentUser.id} />
+                        <Link
+                            href="/dashboard"
+                            className="liquid-glass-btn inline-flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-950"
+                        >
+                            <ArrowLeft className="w-3.5 h-3.5" aria-hidden="true" />
+                            <span className="hidden sm:inline">Volver al panel</span>
+                        </Link>
+                    </div>
                 </div>
             </header>
 
@@ -43,11 +57,11 @@ export default async function RequestVacationPage() {
                         Solicitar licencia o vacaciones
                     </h1>
                     <p className="text-sm text-slate-500 mt-1">
-                        Selecciona el rango de fechas en el calendario y confirma el tipo de licencia.
+                        Selecciona el rango de fechas en el calendario, completa el motivo y adjunta comprobante si corresponde.
                     </p>
                 </div>
 
-                <RequestVacationClient />
+                <RequestVacationClient holidays={holidays} holidayDateKeys={dateKeys} />
             </main>
         </div>
     );

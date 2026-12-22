@@ -1,43 +1,66 @@
 "use client";
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
-import { Users, FileText, UserPlus } from "lucide-react";
+import { BarChart3, CalendarHeart, FileText, ShieldAlert, UserPlus, Users } from "lucide-react";
 
-type TabId = "users" | "requests" | "invitations";
+type TabId = "analytics" | "users" | "requests" | "invitations" | "holidays" | "audit";
 
 interface AdminTabsProps {
+    analyticsContent: React.ReactNode;
     usersContent: React.ReactNode;
     requestsContent: React.ReactNode;
     invitationsContent: React.ReactNode;
+    holidaysContent: React.ReactNode;
+    auditContent: React.ReactNode;
     usersCount: number;
     pendingCount: number;
     activeInvitesCount: number;
+    holidaysCount: number;
+    auditCount: number;
 }
 
-const TAB_ORDER: TabId[] = ["users", "requests", "invitations"];
+const TAB_ORDER: TabId[] = [
+    "analytics",
+    "users",
+    "requests",
+    "invitations",
+    "holidays",
+    "audit",
+];
 
 export default function AdminTabs({
+    analyticsContent,
     usersContent,
     requestsContent,
     invitationsContent,
+    holidaysContent,
+    auditContent,
     usersCount,
     pendingCount,
     activeInvitesCount,
+    holidaysCount,
+    auditCount,
 }: AdminTabsProps) {
     const baseId = useId();
-    const [active, setActive] = useState<TabId>("users");
+    const [active, setActive] = useState<TabId>("analytics");
     const [hovered, setHovered] = useState<TabId | null>(null);
 
     const trackRef = useRef<HTMLDivElement>(null);
     const btnRefs = useRef<Record<TabId, HTMLButtonElement | null>>({
+        analytics: null,
         users: null,
         requests: null,
         invitations: null,
+        holidays: null,
+        audit: null,
     });
     const panelRefs = useRef<Record<TabId, HTMLDivElement | null>>({
+        analytics: null,
         users: null,
         requests: null,
         invitations: null,
+        holidays: null,
+        audit: null,
     });
     const dropletRef = useRef<HTMLSpanElement>(null);
 
@@ -76,7 +99,15 @@ export default function AdminTabs({
 
     useLayoutEffect(() => {
         measure(targetTab);
-    }, [targetTab, usersCount, pendingCount, activeInvitesCount, measure]);
+    }, [
+        targetTab,
+        usersCount,
+        pendingCount,
+        activeInvitesCount,
+        holidaysCount,
+        auditCount,
+        measure,
+    ]);
 
     useEffect(() => {
         const id = requestAnimationFrame(() => {
@@ -101,7 +132,6 @@ export default function AdminTabs({
         return () => ro.disconnect();
     }, [targetTab, measure]);
 
-    // Sincronizar hidden="until-found" + evento beforematch para búsqueda nativa en página (Ctrl+F)
     useEffect(() => {
         const cleanups: Array<() => void> = [];
 
@@ -112,7 +142,6 @@ export default function AdminTabs({
             if (tabId === active) {
                 panel.removeAttribute("hidden");
             } else {
-                // En navegadores sin soporte de until-found actúa como hidden booleano estándar
                 panel.setAttribute("hidden", "until-found");
             }
 
@@ -172,9 +201,69 @@ export default function AdminTabs({
         }
     }
 
+    const tabsMeta: Array<{
+        id: TabId;
+        label: string;
+        icon: typeof Users;
+        badge?: { text: string; tone: "blue" | "amber" | "emerald" | "indigo" | "slate" };
+    }> = [
+        {
+            id: "analytics",
+            label: "Analítica",
+            icon: BarChart3,
+        },
+        {
+            id: "users",
+            label: "Directorio",
+            icon: Users,
+            badge: { text: String(usersCount), tone: "blue" },
+        },
+        {
+            id: "requests",
+            label: "Solicitudes",
+            icon: FileText,
+            badge:
+                pendingCount > 0
+                    ? { text: `${pendingCount} pend.`, tone: "amber" }
+                    : undefined,
+        },
+        {
+            id: "invitations",
+            label: "Invitaciones y Org.",
+            icon: UserPlus,
+            badge:
+                activeInvitesCount > 0
+                    ? { text: String(activeInvitesCount), tone: "emerald" }
+                    : undefined,
+        },
+        {
+            id: "holidays",
+            label: "Feriados y Renovación",
+            icon: CalendarHeart,
+            badge:
+                holidaysCount > 0
+                    ? { text: String(holidaysCount), tone: "indigo" }
+                    : undefined,
+        },
+        {
+            id: "audit",
+            label: "Auditoría",
+            icon: ShieldAlert,
+            badge: auditCount > 0 ? { text: String(auditCount), tone: "slate" } : undefined,
+        },
+    ];
+
+    const panels: Record<TabId, React.ReactNode> = {
+        analytics: analyticsContent,
+        users: usersContent,
+        requests: requestsContent,
+        invitations: invitationsContent,
+        holidays: holidaysContent,
+        audit: auditContent,
+    };
+
     return (
         <div className="w-full">
-            {/* Padding externo evita que overflow-x-auto recorte las sombras/bordes especulares del Liquid Glass */}
             <div className="mb-6 overflow-x-auto px-2 py-2.5 -mx-2 -my-1.5">
                 <div
                     ref={trackRef}
@@ -198,124 +287,69 @@ export default function AdminTabs({
                         }}
                     />
 
-                    <button
-                        ref={(n) => {
-                            btnRefs.current.users = n;
-                        }}
-                        id={`${baseId}-tab-users`}
-                        type="button"
-                        role="tab"
-                        tabIndex={active === "users" ? 0 : -1}
-                        aria-selected={active === "users"}
-                        onClick={() => selectAndReveal("users")}
-                        onPointerEnter={(e) => {
-                            setHovered("users");
-                            updateCaustic(e.clientX, e.clientY, "users");
-                        }}
-                        onFocus={() => setHovered("users")}
-                        onBlur={() => setHovered(null)}
-                        className="liquid-tab flex-none z-10 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 whitespace-nowrap cursor-pointer select-none"
-                    >
-                        <Users className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>Directorio</span>
-                        <span
-                            className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums transition-colors ${
-                                active === "users"
-                                    ? "bg-blue-100/90 text-blue-800"
-                                    : "bg-slate-200/75 text-slate-700"
-                            }`}
-                        >
-                            {usersCount}
-                        </span>
-                    </button>
+                    {tabsMeta.map((tab) => {
+                        const Icon = tab.icon;
+                        const isSelected = active === tab.id;
+                        const badgeToneClass =
+                            tab.badge?.tone === "amber"
+                                ? "bg-amber-100 text-amber-900"
+                                : tab.badge?.tone === "emerald"
+                                  ? "bg-emerald-100 text-emerald-900"
+                                  : tab.badge?.tone === "indigo"
+                                    ? "bg-indigo-100/90 text-indigo-800"
+                                    : isSelected
+                                      ? "bg-blue-100/90 text-blue-800"
+                                      : "bg-slate-200/75 text-slate-700";
 
-                    <button
-                        ref={(n) => {
-                            btnRefs.current.requests = n;
-                        }}
-                        id={`${baseId}-tab-requests`}
-                        type="button"
-                        role="tab"
-                        tabIndex={active === "requests" ? 0 : -1}
-                        aria-selected={active === "requests"}
-                        onClick={() => selectAndReveal("requests")}
-                        onPointerEnter={(e) => {
-                            setHovered("requests");
-                            updateCaustic(e.clientX, e.clientY, "requests");
-                        }}
-                        onFocus={() => setHovered("requests")}
-                        onBlur={() => setHovered(null)}
-                        className="liquid-tab flex-none z-10 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 whitespace-nowrap cursor-pointer select-none"
-                    >
-                        <FileText className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>Solicitudes</span>
-                        {pendingCount > 0 && (
-                            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-100 text-amber-900 tabular-nums">
-                                {pendingCount} pend.
-                            </span>
-                        )}
-                    </button>
-
-                    <button
-                        ref={(n) => {
-                            btnRefs.current.invitations = n;
-                        }}
-                        id={`${baseId}-tab-invitations`}
-                        type="button"
-                        role="tab"
-                        tabIndex={active === "invitations" ? 0 : -1}
-                        aria-selected={active === "invitations"}
-                        onClick={() => selectAndReveal("invitations")}
-                        onPointerEnter={(e) => {
-                            setHovered("invitations");
-                            updateCaustic(e.clientX, e.clientY, "invitations");
-                        }}
-                        onFocus={() => setHovered("invitations")}
-                        onBlur={() => setHovered(null)}
-                        className="liquid-tab flex-none z-10 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 whitespace-nowrap cursor-pointer select-none"
-                    >
-                        <UserPlus className="w-4 h-4 shrink-0" aria-hidden="true" />
-                        <span>Invitaciones y Organizaciones</span>
-                        {activeInvitesCount > 0 && (
-                            <span className="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-100 text-emerald-900 tabular-nums">
-                                {activeInvitesCount}
-                            </span>
-                        )}
-                    </button>
+                        return (
+                            <button
+                                key={tab.id}
+                                ref={(n) => {
+                                    btnRefs.current[tab.id] = n;
+                                }}
+                                id={`${baseId}-tab-${tab.id}`}
+                                type="button"
+                                role="tab"
+                                tabIndex={isSelected ? 0 : -1}
+                                aria-selected={isSelected}
+                                onClick={() => selectAndReveal(tab.id)}
+                                onPointerEnter={(e) => {
+                                    setHovered(tab.id);
+                                    updateCaustic(e.clientX, e.clientY, tab.id);
+                                }}
+                                onFocus={() => setHovered(tab.id)}
+                                onBlur={() => setHovered(null)}
+                                className="liquid-tab flex-none z-10 inline-flex items-center gap-2 px-4 py-2.5 rounded-xl text-sm font-medium transition-colors duration-200 whitespace-nowrap cursor-pointer select-none"
+                            >
+                                <Icon className="w-4 h-4 shrink-0" aria-hidden="true" />
+                                <span>{tab.label}</span>
+                                {tab.badge && (
+                                    <span
+                                        className={`px-2 py-0.5 rounded-full text-xs font-semibold tabular-nums transition-colors ${badgeToneClass}`}
+                                    >
+                                        {tab.badge.text}
+                                    </span>
+                                )}
+                            </button>
+                        );
+                    })}
                 </div>
             </div>
 
             <div>
-                <div
-                    ref={(n) => {
-                        panelRefs.current.users = n;
-                    }}
-                    role="tabpanel"
-                    aria-labelledby={`${baseId}-tab-users`}
-                    hidden={active !== "users"}
-                >
-                    <div className="w-full">{usersContent}</div>
-                </div>
-                <div
-                    ref={(n) => {
-                        panelRefs.current.requests = n;
-                    }}
-                    role="tabpanel"
-                    aria-labelledby={`${baseId}-tab-requests`}
-                    hidden={active !== "requests"}
-                >
-                    <div className="w-full">{requestsContent}</div>
-                </div>
-                <div
-                    ref={(n) => {
-                        panelRefs.current.invitations = n;
-                    }}
-                    role="tabpanel"
-                    aria-labelledby={`${baseId}-tab-invitations`}
-                    hidden={active !== "invitations"}
-                >
-                    <div className="w-full">{invitationsContent}</div>
-                </div>
+                {TAB_ORDER.map((tabId) => (
+                    <div
+                        key={tabId}
+                        ref={(n) => {
+                            panelRefs.current[tabId] = n;
+                        }}
+                        role="tabpanel"
+                        aria-labelledby={`${baseId}-tab-${tabId}`}
+                        hidden={active !== tabId}
+                    >
+                        <div className="w-full">{panels[tabId]}</div>
+                    </div>
+                ))}
             </div>
         </div>
     );

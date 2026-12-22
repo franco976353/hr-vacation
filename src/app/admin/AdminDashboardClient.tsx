@@ -13,13 +13,25 @@ import {
     Building2,
     Ban,
     AlertCircle,
+    AlertTriangle,
+    CalendarPlus,
+    FileCheck2,
+    MessageSquareText,
+    Paperclip,
 } from "lucide-react";
+import Link from "next/link";
+import type { HolidayRecordDTO } from "@/lib/annual-automation";
 import AdminTabs from "@/components/ui/AdminTabs";
 import CopyLinkBox from "@/components/ui/CopyLinkBox";
 import EditBalancesModal from "./EditBalancesModal";
+import EditUserProfileModal from "./EditUserProfileModal";
 import CreateVacationModal from "./CreateVacationModal";
 import CreateUserModal from "./CreateUserModal";
 import ImportUsersModal from "./ImportUsersModal";
+import RejectRequestModal from "./RejectRequestModal";
+import HolidaysAndRenewalTab from "./HolidaysAndRenewalTab";
+import AuditLogsTab, { type SafeAuditLogItem } from "./AuditLogsTab";
+import AnalyticsTab from "./AnalyticsTab";
 import {
     createOrganizationAction,
     inviteAdminAction,
@@ -41,9 +53,11 @@ export interface SafeAdminUser {
     birthday: string | null;
     role: string;
     isActive: boolean;
+    organizationId: string;
     organizationName: string;
     saldo_dias_corridos: number;
     saldo_dias_habiles: number;
+    lastBalanceRenewalYear: number | null;
 }
 
 export interface SafeAdminRequest {
@@ -51,16 +65,24 @@ export interface SafeAdminRequest {
     requestType: string;
     daysUsedCorridos: number;
     daysUsedHabiles: number;
+    employeeNote: string | null;
+    rejectionReason: string | null;
     status: string;
     startDate: string;
     endDate: string;
     createdAt: string;
+    attachment: {
+        id: string;
+        originalName: string;
+        sizeBytes: number;
+    } | null;
     user: {
         id: string;
         email: string;
         name: string | null;
         surname: string | null;
         position: string | null;
+        organizationId: string;
         organizationName: string;
     };
 }
@@ -84,6 +106,7 @@ export interface SafeOrganization {
     id: string;
     name: string;
     domain: string;
+    autoRenewBalances: boolean;
 }
 
 function sanitizeCsvCell(value: unknown): string {
@@ -97,14 +120,22 @@ const initialFeedback: ActionFeedback = {};
 export default function AdminDashboardClient({
     currentUserId,
     currentUserRole,
+    callerOrganizationId,
+    currentYear,
     organizations,
+    holidays,
+    auditLogs,
     users,
     requests,
     invitations,
 }: {
     currentUserId: string;
     currentUserRole: string;
+    callerOrganizationId: string;
+    currentYear: number;
     organizations: SafeOrganization[];
+    holidays: HolidayRecordDTO[];
+    auditLogs: SafeAuditLogItem[];
     users: SafeAdminUser[];
     requests: SafeAdminRequest[];
     invitations: SafeInvitation[];
@@ -177,13 +208,13 @@ export default function AdminDashboardClient({
 
     const exportRequestsCsv = () => {
         const headers = [
-            "Empleado,Email,Organizacion,Tipo_Licencia,Dias_Usados,Fecha_Inicio,Fecha_Fin,Estado",
+            "Empleado,Email,Organizacion,Tipo_Licencia,Dias_Usados,Fecha_Inicio,Fecha_Fin,Estado,Motivo_Empleado,Motivo_Rechazo",
         ];
         const rows = filteredRequests.map((req) => {
             const tipo = req.requestType === "vacaciones" ? "Vacaciones Anuales" : "Licencia Especial";
             const dias = req.requestType === "vacaciones" ? req.daysUsedCorridos : req.daysUsedHabiles;
-            const inicio = new Date(req.startDate).toLocaleDateString("es-AR");
-            const fin = new Date(req.endDate).toLocaleDateString("es-AR");
+            const inicio = new Date(req.startDate).toLocaleDateString("es-AR", { timeZone: "UTC" });
+            const fin = new Date(req.endDate).toLocaleDateString("es-AR", { timeZone: "UTC" });
             return [
                 `${req.user.name ?? ""} ${req.user.surname ?? ""}`.trim(),
                 req.user.email,
@@ -193,11 +224,31 @@ export default function AdminDashboardClient({
                 inicio,
                 fin,
                 req.status,
+                req.employeeNote ?? "",
+                req.rejectionReason ?? "",
             ]
                 .map(sanitizeCsvCell)
                 .join(",");
         });
         downloadCsv("solicitudes_vacaciones.csv", headers.concat(rows));
+    };
+
+    const activeOrgRequests = requests.filter(
+        (r) => r.status === "PENDING" || r.status === "APPROVED"
+    );
+
+    const getOverlappingTeammates = (req: SafeAdminRequest) => {
+        if (req.status !== "PENDING" && req.status !== "APPROVED") return [];
+        const reqStart = req.startDate.slice(0, 10);
+        const reqEnd = req.endDate.slice(0, 10);
+
+        return activeOrgRequests.filter((other) => {
+            if (other.id === req.id || other.user.id === req.user.id) return false;
+            if (other.user.organizationId !== req.user.organizationId) return false;
+            const otherStart = other.startDate.slice(0, 10);
+            const otherEnd = other.endDate.slice(0, 10);
+            return otherStart <= reqEnd && otherEnd >= reqStart;
+        });
     };
 
     const usersContent = (
@@ -325,6 +376,16 @@ export default function AdminDashboardClient({
                                     </td>
                                     <td className="px-5 py-4">
                                         <div className="flex flex-col gap-1.5 items-start">
+                                            {(isSuperAdmin ||
+                                                user.id === currentUserId ||
+                                                user.role === "EMPLOYEE") && (
+                                                <EditUserProfileModal
+                                                    user={user}
+                                                    organizations={organizations}
+                                                    isSuperAdmin={isSuperAdmin}
+                                                    currentYear={currentYear}
+                                                />
+                                            )}
                                             <EditBalancesModal
                                                 userId={user.id}
                                                 userName={`${user.name ?? ""} ${user.surname ?? ""}`.trim()}
@@ -410,6 +471,7 @@ export default function AdminDashboardClient({
                             <option value="PENDING">Pendientes</option>
                             <option value="APPROVED">Aprobadas</option>
                             <option value="REJECTED">Rechazadas</option>
+                            <option value="CANCELLED">Canceladas</option>
                         </select>
                     </div>
                     <CreateVacationModal users={users} isSuperAdmin={isSuperAdmin} />
@@ -452,76 +514,181 @@ export default function AdminDashboardClient({
                             </tr>
                         </thead>
                         <tbody className="divide-y divide-slate-100 text-sm">
-                            {filteredRequests.map((req) => (
-                                <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
-                                    <td className="px-5 py-4">
-                                        <div className="font-medium text-slate-900">
-                                            {req.user.name} {req.user.surname}
-                                        </div>
-                                        <div className="text-xs text-slate-500 mt-0.5">
-                                            {req.requestType === "vacaciones"
-                                                ? "Vacaciones anuales"
-                                                : "Licencia especial"}
-                                            {isSuperAdmin ? ` · ${req.user.organizationName}` : ""}
-                                        </div>
-                                    </td>
-                                    <td className="px-5 py-4 font-semibold text-xs tabular-nums whitespace-nowrap">
-                                        {req.requestType === "vacaciones" ? (
-                                            <span className="text-blue-700">{req.daysUsedCorridos} corridos</span>
-                                        ) : (
-                                            <span className="text-slate-700">{req.daysUsedHabiles} hábiles</span>
-                                        )}
-                                    </td>
-                                    <td className="px-5 py-4 text-slate-600 text-xs tabular-nums whitespace-nowrap">
-                                        {new Date(req.startDate).toLocaleDateString("es-AR")} –{" "}
-                                        {new Date(req.endDate).toLocaleDateString("es-AR")}
-                                    </td>
-                                    <td className="px-5 py-4">
-                                        {req.status === "PENDING" && (
-                                            <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-amber-200">
-                                                <Clock className="w-3 h-3" aria-hidden="true" />
-                                                Pendiente
-                                            </span>
-                                        )}
-                                        {req.status === "APPROVED" && (
-                                            <span className="inline-flex items-center gap-1 text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-emerald-200">
-                                                <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
-                                                Aprobada
-                                            </span>
-                                        )}
-                                        {req.status === "REJECTED" && (
-                                            <span className="inline-flex items-center gap-1 text-rose-800 bg-rose-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-rose-200">
-                                                <XCircle className="w-3 h-3" aria-hidden="true" />
-                                                Rechazada
-                                            </span>
-                                        )}
-                                    </td>
-                                    <td className="px-5 py-4">
-                                        <div className="flex items-center gap-2">
-                                            {req.status !== "APPROVED" && (
-                                                <form action={updateRequestStatus.bind(null, req.id, "APPROVED")}>
-                                                    <button
-                                                        type="submit"
-                                                        className="text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-xs font-medium border border-emerald-200 transition"
-                                                    >
-                                                        Aprobar
-                                                    </button>
-                                                </form>
+                            {filteredRequests.map((req) => {
+                                const startLabel = new Date(req.startDate).toLocaleDateString("es-AR", {
+                                    timeZone: "UTC",
+                                });
+                                const endLabel = new Date(req.endDate).toLocaleDateString("es-AR", {
+                                    timeZone: "UTC",
+                                });
+                                const periodLabel = `${startLabel} – ${endLabel}`;
+                                const employeeLabel =
+                                    `${req.user.name ?? ""} ${req.user.surname ?? ""}`.trim() ||
+                                    req.user.email;
+                                const overlaps = getOverlappingTeammates(req);
+
+                                return (
+                                    <tr key={req.id} className="hover:bg-slate-50/70 transition-colors">
+                                        <td className="px-5 py-4 max-w-xs">
+                                            <div className="font-medium text-slate-900">
+                                                {req.user.name} {req.user.surname}
+                                            </div>
+                                            <div className="text-xs text-slate-500 mt-0.5">
+                                                {req.requestType === "vacaciones"
+                                                    ? "Vacaciones anuales"
+                                                    : "Licencia especial"}
+                                                {isSuperAdmin ? ` · ${req.user.organizationName}` : ""}
+                                            </div>
+                                            {req.employeeNote && (
+                                                <p className="mt-1.5 flex items-start gap-1.5 text-xs text-slate-600 bg-slate-100/80 border border-slate-200/80 rounded-lg px-2.5 py-1.5 break-words">
+                                                    <MessageSquareText
+                                                        className="w-3.5 h-3.5 text-blue-600 shrink-0 mt-0.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>{req.employeeNote}</span>
+                                                </p>
                                             )}
-                                            {req.status !== "REJECTED" && (
-                                                <form action={updateRequestStatus.bind(null, req.id, "REJECTED")}>
-                                                    <button
-                                                        type="submit"
-                                                        className="text-rose-800 bg-rose-50 hover:bg-rose-100 px-3 py-1.5 rounded-lg text-xs font-medium border border-rose-200 transition"
-                                                    >
-                                                        Rechazar
-                                                    </button>
-                                                </form>
+                                            {req.attachment && (
+                                                <a
+                                                    href={`/api/attachments/${req.attachment.id}`}
+                                                    className="mt-1.5 inline-flex items-center gap-1.5 text-xs font-medium text-blue-700 hover:text-blue-900 bg-blue-50/90 border border-blue-200 rounded-lg px-2.5 py-1 transition"
+                                                >
+                                                    <Paperclip className="w-3 h-3 shrink-0" aria-hidden="true" />
+                                                    <span className="truncate max-w-[14rem]">
+                                                        {req.attachment.originalName}
+                                                    </span>
+                                                </a>
                                             )}
-                                        </div>
-                                    </td>
-                                </tr>
-                            ))}
+                                        </td>
+                                        <td className="px-5 py-4 font-semibold text-xs tabular-nums whitespace-nowrap">
+                                            {req.requestType === "vacaciones" ? (
+                                                <span className="text-blue-700">{req.daysUsedCorridos} corridos</span>
+                                            ) : (
+                                                <span className="text-slate-700">{req.daysUsedHabiles} hábiles</span>
+                                            )}
+                                        </td>
+                                        <td className="px-5 py-4 text-slate-600 text-xs tabular-nums">
+                                            <div className="whitespace-nowrap">{periodLabel}</div>
+                                            {overlaps.length > 0 && (
+                                                <div className="mt-1.5 inline-flex items-start gap-1.5 text-[11px] text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-2 py-1 max-w-[16rem]">
+                                                    <AlertTriangle
+                                                        className="w-3.5 h-3.5 text-amber-600 shrink-0 mt-0.5"
+                                                        aria-hidden="true"
+                                                    />
+                                                    <span>
+                                                        Coincide con{" "}
+                                                        <strong>
+                                                            {overlaps
+                                                                .slice(0, 2)
+                                                                .map(
+                                                                    (o) =>
+                                                                        `${o.user.name ?? ""} ${o.user.surname ?? ""}`.trim() ||
+                                                                        o.user.email
+                                                                )
+                                                                .join(", ")}
+                                                        </strong>
+                                                        {overlaps.length > 2
+                                                            ? ` (+${overlaps.length - 2})`
+                                                            : ""}
+                                                    </span>
+                                                </div>
+                                            )}
+                                        </td>
+                                        <td className="px-5 py-4 max-w-xs">
+                                            {req.status === "PENDING" && (
+                                                <span className="inline-flex items-center gap-1 text-amber-800 bg-amber-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-amber-200">
+                                                    <Clock className="w-3 h-3" aria-hidden="true" />
+                                                    Pendiente
+                                                </span>
+                                            )}
+                                            {req.status === "APPROVED" && (
+                                                <span className="inline-flex items-center gap-1 text-emerald-800 bg-emerald-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-emerald-200">
+                                                    <CheckCircle2 className="w-3 h-3" aria-hidden="true" />
+                                                    Aprobada
+                                                </span>
+                                            )}
+                                            {req.status === "REJECTED" && (
+                                                <div>
+                                                    <span className="inline-flex items-center gap-1 text-rose-800 bg-rose-50 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-rose-200">
+                                                        <XCircle className="w-3 h-3" aria-hidden="true" />
+                                                        Rechazada
+                                                    </span>
+                                                    {req.rejectionReason && (
+                                                        <p className="mt-1.5 text-[11px] text-rose-800 bg-rose-50/70 border border-rose-100 rounded-lg px-2 py-1 break-words">
+                                                            <span className="font-semibold">Motivo:</span>{" "}
+                                                            {req.rejectionReason}
+                                                        </p>
+                                                    )}
+                                                </div>
+                                            )}
+                                            {req.status === "CANCELLED" && (
+                                                <span className="inline-flex items-center gap-1 text-slate-600 bg-slate-100 px-2.5 py-0.5 rounded-full text-xs font-semibold border border-slate-200">
+                                                    <Ban className="w-3 h-3" aria-hidden="true" />
+                                                    Cancelada
+                                                </span>
+                                            )}
+                                        </td>
+                                        <td className="px-5 py-4">
+                                            {req.status === "CANCELLED" ? (
+                                                <span className="text-xs text-slate-400">Anulada por usuario</span>
+                                            ) : (
+                                                <div className="flex flex-wrap items-center gap-1.5">
+                                                    {req.status !== "APPROVED" && (
+                                                        <form
+                                                            action={updateRequestStatus.bind(
+                                                                null,
+                                                                req.id,
+                                                                "APPROVED",
+                                                                undefined
+                                                            )}
+                                                        >
+                                                            <button
+                                                                type="submit"
+                                                                className="text-emerald-800 bg-emerald-50 hover:bg-emerald-100 px-3 py-1.5 rounded-lg text-xs font-medium border border-emerald-200 transition cursor-pointer"
+                                                            >
+                                                                Aprobar
+                                                            </button>
+                                                        </form>
+                                                    )}
+                                                    {req.status === "APPROVED" && (
+                                                        <>
+                                                            <Link
+                                                                href={`/requests/${req.id}/constancia`}
+                                                                title="Ver o imprimir constancia oficial"
+                                                                className="inline-flex items-center gap-1 text-blue-800 bg-blue-50 hover:bg-blue-100 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-blue-200 transition"
+                                                            >
+                                                                <FileCheck2
+                                                                    className="w-3.5 h-3.5"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                Constancia
+                                                            </Link>
+                                                            <a
+                                                                href={`/api/requests/${req.id}/ics`}
+                                                                title="Descargar evento de calendario (.ics)"
+                                                                className="inline-flex items-center gap-1 text-slate-700 bg-slate-100 hover:bg-slate-200/80 px-2.5 py-1.5 rounded-lg text-xs font-medium border border-slate-200 transition"
+                                                            >
+                                                                <CalendarPlus
+                                                                    className="w-3.5 h-3.5"
+                                                                    aria-hidden="true"
+                                                                />
+                                                                .ics
+                                                            </a>
+                                                        </>
+                                                    )}
+                                                    {req.status !== "REJECTED" && (
+                                                        <RejectRequestModal
+                                                            requestId={req.id}
+                                                            employeeLabel={employeeLabel}
+                                                            periodLabel={periodLabel}
+                                                        />
+                                                    )}
+                                                </div>
+                                            )}
+                                        </td>
+                                    </tr>
+                                );
+                            })}
                             {filteredRequests.length === 0 && (
                                 <tr>
                                     <td colSpan={5} className="px-6 py-12 text-center text-slate-500">
@@ -917,9 +1084,31 @@ export default function AdminDashboardClient({
             usersCount={filteredUsers.length}
             pendingCount={filteredRequests.filter((r) => r.status === "PENDING").length}
             activeInvitesCount={activeInvitesCount}
+            holidaysCount={holidays.filter((h) => h.year === currentYear + 1).length}
+            auditCount={auditLogs.length}
+            analyticsContent={
+                <AnalyticsTab
+                    users={users}
+                    requests={requests}
+                    organizations={organizations}
+                    currentYear={currentYear}
+                    isSuperAdmin={isSuperAdmin}
+                />
+            }
             usersContent={usersContent}
             requestsContent={requestsContent}
             invitationsContent={invitationsContent}
+            holidaysContent={
+                <HolidaysAndRenewalTab
+                    holidays={holidays}
+                    users={users}
+                    organizations={organizations}
+                    currentYear={currentYear}
+                    isSuperAdmin={isSuperAdmin}
+                    callerOrganizationId={callerOrganizationId}
+                />
+            }
+            auditContent={<AuditLogsTab logs={auditLogs} isSuperAdmin={isSuperAdmin} />}
         />
     );
 }

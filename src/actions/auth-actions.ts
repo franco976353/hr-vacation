@@ -7,6 +7,8 @@ import { AuthError } from "next-auth";
 import crypto from "crypto";
 import { z } from "zod";
 import { sendPasswordResetEmail } from "@/lib/mail";
+import { requireAuth } from "@/lib/auth-guards";
+import { recordAuditLog } from "@/lib/audit";
 import { checkRateLimit, getClientIp } from "@/lib/security/rate-limit";
 import { verifyTurnstileToken } from "@/lib/security/turnstile";
 
@@ -343,6 +345,15 @@ export async function resetPasswordAction(formData: FormData) {
             },
         });
 
+        await recordAuditLog({
+            action: "PASSWORD_RESET",
+            actorId: user.id,
+            targetType: "User",
+            targetId: user.id,
+            summary: "Contraseña restablecida mediante enlace seguro y sesiones previas revocadas.",
+            ipAddress: ip,
+        });
+
         console.info("[SECURITY] Contraseña restablecida y sesiones previas revocadas", {
             userId: user.id,
             timestamp: new Date().toISOString(),
@@ -355,5 +366,131 @@ export async function resetPasswordAction(formData: FormData) {
             error instanceof Error ? error.name : "UnknownError"
         );
         return { error: "Ocurrió un error al restablecer la contraseña." };
+    }
+}
+
+export interface ChangePasswordFeedback {
+    error?: string;
+    success?: string;
+}
+
+export async function changeOwnPasswordAction(
+    _prevState: ChangePasswordFeedback,
+    formData: FormData
+): Promise<ChangePasswordFeedback> {
+    let caller;
+    try {
+        caller = await requireAuth();
+    } catch {
+        return { error: "Tu sesión expiró. Vuelve a iniciar sesión." };
+    }
+
+    const ip = await getClientIp();
+    const rl = await checkRateLimit(`change-pwd:${caller.id}`, 8, 15 * 60 * 1000);
+    if (!rl.allowed) {
+        return {
+            error: "Demasiados intentos de cambio de contraseña. Intenta nuevamente en unos minutos.",
+        };
+    }
+
+    const currentPassword = formData.get("currentPassword");
+    const newPassword = formData.get("newPassword");
+
+    if (
+        typeof currentPassword !== "string" ||
+        !currentPassword ||
+        currentPassword.length > 128 ||
+        typeof newPassword !== "string"
+    ) {
+        return { error: "Completa tu contraseña actual y la nueva contraseña." };
+    }
+
+    const parsedNew = passwordSchema.safeParse(newPassword);
+    if (!parsedNew.success) {
+        return { error: parsedNew.error.issues[0]?.message || "La nueva contraseña no es válida." };
+    }
+
+    if (currentPassword === parsedNew.data) {
+        return { error: "La nueva contraseña debe ser diferente a la contraseña actual." };
+    }
+
+    try {
+        const dbUser = await prisma.user.findUnique({
+            where: { id: caller.id },
+            select: {
+                id: true,
+                email: true,
+                password: true,
+                isActive: true,
+                organizationId: true,
+            },
+        });
+
+        if (!dbUser || !dbUser.isActive) {
+            return { error: "Cuenta no disponible." };
+        }
+
+        const matches = await bcrypt.compare(currentPassword, dbUser.password);
+        if (!matches) {
+            await recordAuditLog({
+                action: "PASSWORD_CHANGE_FAILED",
+                actorId: caller.id,
+                actorEmail: caller.email,
+                actorRole: caller.role,
+                organizationId: caller.organizationId,
+                targetType: "User",
+                targetId: caller.id,
+                summary: "Intento fallido de cambio de contraseña en perfil (clave actual incorrecta).",
+                ipAddress: ip,
+            });
+            return { error: "La contraseña actual ingresada es incorrecta." };
+        }
+
+        const hashedPassword = await bcrypt.hash(parsedNew.data, BCRYPT_ROUNDS);
+
+        await prisma.user.update({
+            where: { id: dbUser.id },
+            data: {
+                password: hashedPassword,
+                resetToken: null,
+                resetTokenExpiry: null,
+                failedLoginAttempts: 0,
+                lockoutUntil: null,
+                tokenVersion: { increment: 1 },
+            },
+        });
+
+        await recordAuditLog({
+            action: "PASSWORD_CHANGED",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: caller.organizationId,
+            targetType: "User",
+            targetId: caller.id,
+            summary: "El usuario actualizó su contraseña desde su perfil y revocó sesiones en otros dispositivos.",
+            ipAddress: ip,
+        });
+
+        // Renovar inmediatamente el JWT de la sesión actual con el nuevo tokenVersion
+        try {
+            await signIn("credentials", {
+                email: dbUser.email,
+                password: parsedNew.data,
+                redirect: false,
+            });
+        } catch {
+            // Si el re-sign falla silenciosamente en algún contexto, la clave ya fue actualizada
+        }
+
+        return {
+            success: "Contraseña actualizada con éxito. Se cerraron las sesiones abiertas en otros dispositivos.",
+        };
+    } catch (error) {
+        console.error(
+            "[SECURITY] Error en changeOwnPasswordAction:",
+            error instanceof Error ? error.name : "UnknownError"
+        );
+        return { error: "No se pudo actualizar la contraseña. Intenta nuevamente." };
     }
 }

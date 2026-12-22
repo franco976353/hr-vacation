@@ -5,12 +5,21 @@ import bcrypt from "bcryptjs";
 import { z } from "zod";
 import { prisma } from "@/lib/prisma";
 import { requireAdmin, requireSuperAdmin, isValidUuid } from "@/lib/auth-guards";
+import { recordAuditLog } from "@/lib/audit";
+import { createNotificationsForUsers } from "@/lib/notifications";
+import {
+    getArgentinaCurrentYear,
+    getEffectiveHolidays,
+    runAnnualBalanceRenewal,
+    syncArgentinaHolidaysForYear,
+} from "@/lib/annual-automation";
 import {
     buildInvitationUrl,
     buildPasswordSetupUrl,
     classifySmtpError,
     sendDirectOnboardingEmail,
     sendInvitationEmail,
+    sendVacationStatusEmailToEmployee,
 } from "@/lib/mail";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import {
@@ -137,6 +146,17 @@ export async function createOrganizationAction(
         const org = await prisma.organization.create({
             data: { name, domain },
             select: { id: true, name: true, domain: true },
+        });
+
+        await recordAuditLog({
+            action: "ORGANIZATION_CREATED",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: org.id,
+            targetType: "Organization",
+            targetId: org.id,
+            summary: `Organización "${org.name}" (${org.domain}) creada.`,
         });
 
         console.info("[SECURITY] Organización creada por SUPER_ADMIN", {
@@ -269,6 +289,18 @@ export async function inviteAdminAction(
             );
             warning = `${classifySmtpError(mailError)} La invitación quedó activa: copia y envía manualmente este enlace único.`;
         }
+
+        await recordAuditLog({
+            action: "INVITATION_SENT",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: org.id,
+            targetType: "Invitation",
+            targetId: email,
+            summary: `Invitación de ADMIN generada para ${email} (${org.name}).`,
+            metadata: { role: "ADMIN", emailDelivered },
+        });
 
         console.info("[SECURITY] Invitación de ADMIN emitida", {
             actorId: caller.id,
@@ -418,6 +450,18 @@ export async function inviteEmployeeAction(
             warning = `${classifySmtpError(mailError)} La invitación quedó activa: copia y envía manualmente este enlace único.`;
         }
 
+        await recordAuditLog({
+            action: "INVITATION_SENT",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: org.id,
+            targetType: "Invitation",
+            targetId: email,
+            summary: `Invitación de EMPLOYEE generada para ${email} (${org.name}).`,
+            metadata: { role: "EMPLOYEE", emailDelivered },
+        });
+
         console.info("[SECURITY] Invitación de EMPLOYEE emitida", {
             actorId: caller.id,
             organizationId: org.id,
@@ -474,6 +518,17 @@ export async function revokeInvitationAction(invitationId: string) {
         throw new Error("Invitación no encontrada o sin permisos para revocarla.");
     }
 
+    await recordAuditLog({
+        action: "INVITATION_REVOKED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: caller.organizationId,
+        targetType: "Invitation",
+        targetId: invitationId,
+        summary: "Invitación pendiente revocada manualmente.",
+    });
+
     console.info("[SECURITY] Invitación revocada", {
         actorId: caller.id,
         invitationId,
@@ -518,6 +573,18 @@ export async function toggleAdminRole(userId: string) {
             role: newRole,
             tokenVersion: { increment: 1 }, // Invalida sesiones viejas inmediatamente
         },
+    });
+
+    await recordAuditLog({
+        action: "ROLE_CHANGED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: targetUser.organizationId,
+        targetType: "User",
+        targetId: targetUser.id,
+        summary: `Rol actualizado a ${newRole} (sesiones previas revocadas).`,
+        metadata: { newRole },
     });
 
     console.info("[SECURITY] Cambio de rol ejecutado por SUPER_ADMIN", {
@@ -569,6 +636,18 @@ export async function toggleUserActiveAction(userId: string) {
         },
     });
 
+    await recordAuditLog({
+        action: "USER_STATUS_CHANGED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: targetUser.organizationId,
+        targetType: "User",
+        targetId: targetUser.id,
+        summary: `Cuenta de usuario ${nextActive ? "reactivada" : "desactivada"}.`,
+        metadata: { isActive: nextActive },
+    });
+
     console.info("[SECURITY] Estado activo de usuario actualizado", {
         actorId: caller.id,
         targetUserId: targetUser.id,
@@ -613,6 +692,26 @@ export async function updateBalances(userId: string, corridos: number, habiles: 
         throw new Error("Usuario no encontrado.");
     }
 
+    await recordAuditLog({
+        action: "BALANCES_UPDATED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: caller.organizationId,
+        targetType: "User",
+        targetId: userId,
+        summary: `Saldos editados manualmente: ${corridos} días corridos / ${habiles} días especiales.`,
+        metadata: { corridos, habiles },
+    });
+
+    await createNotificationsForUsers({
+        userIds: [userId],
+        title: "Saldos de licencia actualizados",
+        body: `Administración actualizó tus días disponibles a ${corridos} corridos y ${habiles} especiales.`,
+        href: "/dashboard",
+        tone: "info",
+    });
+
     console.info("[SECURITY] Saldos actualizados por admin", {
         actorId: caller.id,
         targetUserId: userId,
@@ -623,7 +722,19 @@ export async function updateBalances(userId: string, corridos: number, habiles: 
     revalidatePath("/dashboard");
 }
 
-export async function updateRequestStatus(requestId: string, status: AllowedStatus) {
+function sanitizeFreeText(raw: unknown, maxLen = 300): string {
+    if (typeof raw !== "string") return "";
+    return raw
+        .replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F\u007F]/g, "")
+        .trim()
+        .slice(0, maxLen);
+}
+
+export async function updateRequestStatus(
+    requestId: string,
+    status: AllowedStatus,
+    rawRejectionReason?: string
+) {
     const caller = await requireAdmin();
 
     if (!isValidUuid(requestId)) {
@@ -634,7 +745,10 @@ export async function updateRequestStatus(requestId: string, status: AllowedStat
         throw new Error("Estado de solicitud inválido.");
     }
 
-    await prisma.$transaction(async (tx) => {
+    const cleanRejectionReason =
+        status === "REJECTED" ? sanitizeFreeText(rawRejectionReason, 300) || null : null;
+
+    const emailPayload = await prisma.$transaction(async (tx) => {
         const request = await tx.vacationRequest.findFirst({
             where:
                 caller.role === "SUPER_ADMIN"
@@ -644,9 +758,21 @@ export async function updateRequestStatus(requestId: string, status: AllowedStat
                 id: true,
                 userId: true,
                 status: true,
+                requestType: true,
+                startDate: true,
+                endDate: true,
                 daysUsedCorridos: true,
                 daysUsedHabiles: true,
-                user: { select: { organizationId: true } },
+                employeeNote: true,
+                user: {
+                    select: {
+                        email: true,
+                        name: true,
+                        surname: true,
+                        organizationId: true,
+                        organization: { select: { name: true } },
+                    },
+                },
             },
         });
 
@@ -654,8 +780,39 @@ export async function updateRequestStatus(requestId: string, status: AllowedStat
             throw new Error("Solicitud no encontrada.");
         }
 
+        if (request.status === "CANCELLED") {
+            throw new Error("Esta solicitud fue cancelada por el colaborador y no puede modificarse.");
+        }
+
         if (request.status === status) {
-            return;
+            return null;
+        }
+
+        // Si se reactiva una solicitud previamente REJECTED, validar que no choque con otra solicitud activa
+        if (status !== "REJECTED" && request.status === "REJECTED") {
+            const y = request.startDate.getUTCFullYear();
+            const m = String(request.startDate.getUTCMonth() + 1).padStart(2, "0");
+            const d = String(request.startDate.getUTCDate()).padStart(2, "0");
+            const ey = request.endDate.getUTCFullYear();
+            const em = String(request.endDate.getUTCMonth() + 1).padStart(2, "0");
+            const ed = String(request.endDate.getUTCDate()).padStart(2, "0");
+
+            const overlap = await tx.vacationRequest.findFirst({
+                where: {
+                    id: { not: request.id },
+                    userId: request.userId,
+                    status: { in: ["PENDING", "APPROVED"] },
+                    startDate: { lte: new Date(`${ey}-${em}-${ed}T23:59:59.999Z`) },
+                    endDate: { gte: new Date(`${y}-${m}-${d}T00:00:00.000Z`) },
+                },
+                select: { id: true },
+            });
+
+            if (overlap) {
+                throw new Error(
+                    "El colaborador ya tiene otra solicitud pendiente o aprobada en esas fechas."
+                );
+            }
         }
 
         const updatedReq = await tx.vacationRequest.updateMany({
@@ -666,6 +823,7 @@ export async function updateRequestStatus(requestId: string, status: AllowedStat
             data: {
                 status,
                 approverId: caller.id,
+                rejectionReason: cleanRejectionReason,
             },
         });
 
@@ -702,6 +860,38 @@ export async function updateRequestStatus(requestId: string, status: AllowedStat
                 throw new Error("El empleado no tiene saldo suficiente para reactivar la solicitud.");
             }
         }
+
+        return {
+            employeeUserId: request.userId,
+            employeeEmail: request.user.email,
+            employeeName:
+                `${request.user.name ?? ""} ${request.user.surname ?? ""}`.trim() ||
+                request.user.email,
+            organizationName: request.user.organization.name,
+            requestType: request.requestType,
+            startDate: request.startDate,
+            endDate: request.endDate,
+            daysCount:
+                request.requestType === "vacaciones"
+                    ? request.daysUsedCorridos
+                    : request.daysUsedHabiles,
+            employeeNote: request.employeeNote,
+        };
+    });
+
+    await recordAuditLog({
+        action: status === "APPROVED" ? "REQUEST_APPROVED" : "REQUEST_REJECTED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: caller.organizationId,
+        targetType: "VacationRequest",
+        targetId: requestId,
+        summary:
+            status === "APPROVED"
+                ? `Solicitud aprobada${emailPayload ? ` para ${emailPayload.employeeName}` : ""}.`
+                : `Solicitud rechazada${emailPayload ? ` para ${emailPayload.employeeName}` : ""}${cleanRejectionReason ? ` (${cleanRejectionReason})` : ""}.`,
+        metadata: { status, hasRejectionReason: Boolean(cleanRejectionReason) },
     });
 
     console.info("[SECURITY] Estado de solicitud actualizado", {
@@ -711,9 +901,80 @@ export async function updateRequestStatus(requestId: string, status: AllowedStat
         timestamp: new Date().toISOString(),
     });
 
+    if (emailPayload && (status === "APPROVED" || status === "REJECTED")) {
+        const periodStr = `${emailPayload.startDate.toLocaleDateString("es-AR", { timeZone: "UTC" })} al ${emailPayload.endDate.toLocaleDateString("es-AR", { timeZone: "UTC" })}`;
+        await createNotificationsForUsers({
+            userIds: [emailPayload.employeeUserId],
+            title:
+                status === "APPROVED"
+                    ? "Tu solicitud fue aprobada"
+                    : "Tu solicitud fue rechazada",
+            body:
+                status === "APPROVED"
+                    ? `Período autorizado: ${periodStr}. Haz clic para ver tu constancia oficial.`
+                    : `Período ${periodStr} rechazado (días reintegrados).${cleanRejectionReason ? ` Motivo: ${cleanRejectionReason}` : ""}`,
+            href:
+                status === "APPROVED"
+                    ? `/requests/${requestId}/constancia`
+                    : "/dashboard/history",
+            tone: status === "APPROVED" ? "success" : "danger",
+        });
+
+        const reviewerName = `${caller.name ?? ""} ${caller.surname ?? ""}`.trim() || caller.email;
+        try {
+            await sendVacationStatusEmailToEmployee({
+                requestId,
+                employeeEmail: emailPayload.employeeEmail,
+                employeeName: emailPayload.employeeName,
+                organizationName: emailPayload.organizationName,
+                requestType: emailPayload.requestType,
+                startDate: emailPayload.startDate,
+                endDate: emailPayload.endDate,
+                daysCount: emailPayload.daysCount,
+                status,
+                reviewerName,
+                rejectionReason: cleanRejectionReason,
+                employeeNote: emailPayload.employeeNote,
+            });
+        } catch (mailError) {
+            console.warn(
+                "[SECURITY] Estado actualizado pero falló el correo al colaborador:",
+                mailError instanceof Error ? mailError.name : "UnknownMailError"
+            );
+        }
+    }
+
     revalidatePath("/admin");
     revalidatePath("/dashboard");
     revalidatePath("/dashboard/history");
+}
+
+export async function rejectVacationRequestWithReasonAction(
+    _prevState: ActionFeedback,
+    formData: FormData
+): Promise<ActionFeedback> {
+    const requestId = formData.get("requestId");
+    const reason = formData.get("rejectionReason");
+
+    if (typeof requestId !== "string" || !isValidUuid(requestId)) {
+        return { error: "Identificador de solicitud inválido." };
+    }
+
+    try {
+        await updateRequestStatus(
+            requestId,
+            "REJECTED",
+            typeof reason === "string" ? reason : undefined
+        );
+        return { success: "Solicitud rechazada, saldo reintegrado y notificación enviada por correo." };
+    } catch (error) {
+        return {
+            error:
+                error instanceof Error
+                    ? error.message
+                    : "No se pudo rechazar la solicitud. Intenta nuevamente.",
+        };
+    }
 }
 
 /**
@@ -750,11 +1011,14 @@ export async function createAdminVacationRequestAction(
     }
 
     const deductBalance = formData.get("deductBalance") === "true";
+    const employeeNote = sanitizeFreeText(formData.get("employeeNote"), 300) || null;
     const { userId, requestType, startDate: startStr, endDate: endStr, status } = parsed.data;
 
     // Parsear fechas en horario local consistente (mediodía UTC evita corrimiento por zona horaria)
     const startDate = new Date(`${startStr}T12:00:00.000Z`);
     const endDate = new Date(`${endStr}T12:00:00.000Z`);
+    const startDayBound = new Date(`${startStr}T00:00:00.000Z`);
+    const endDayBound = new Date(`${endStr}T23:59:59.999Z`);
 
     if (Number.isNaN(startDate.getTime()) || Number.isNaN(endDate.getTime())) {
         return { error: "Las fechas ingresadas no son válidas." };
@@ -777,7 +1041,11 @@ export async function createAdminVacationRequestAction(
     if (requestType === "vacaciones") {
         daysUsedCorridos = calendarDays;
     } else {
-        daysUsedHabiles = calculateSpecialDays(startDate, endDate);
+        const { dateKeys } = await getEffectiveHolidays({
+            organizationId: caller.role === "SUPER_ADMIN" ? null : caller.organizationId,
+            years: [startDate.getUTCFullYear(), endDate.getUTCFullYear()],
+        });
+        daysUsedHabiles = calculateSpecialDays(startDate, endDate, dateKeys);
         if (daysUsedHabiles <= 0) {
             return { error: "El período seleccionado no contiene días hábiles computables." };
         }
@@ -797,11 +1065,36 @@ export async function createAdminVacationRequestAction(
                     surname: true,
                     email: true,
                     organizationId: true,
+                    organization: { select: { name: true } },
                 },
             });
 
             if (!targetUser) {
                 return { ok: false as const, error: "Empleado no encontrado o inactivo en tu organización." };
+            }
+
+            // Anti-solapamiento: verificar que el colaborador no tenga ya una solicitud activa en esas fechas
+            const overlapping = await tx.vacationRequest.findFirst({
+                where: {
+                    userId: targetUser.id,
+                    status: { in: ["PENDING", "APPROVED"] },
+                    startDate: { lte: endDayBound },
+                    endDate: { gte: startDayBound },
+                },
+                select: {
+                    startDate: true,
+                    endDate: true,
+                    status: true,
+                },
+            });
+
+            if (overlapping) {
+                const fromStr = overlapping.startDate.toLocaleDateString("es-AR", { timeZone: "UTC" });
+                const toStr = overlapping.endDate.toLocaleDateString("es-AR", { timeZone: "UTC" });
+                return {
+                    ok: false as const,
+                    error: `El colaborador ya tiene una solicitud ${overlapping.status === "APPROVED" ? "aprobada" : "pendiente"} superpuesta (${fromStr} – ${toStr}).`,
+                };
             }
 
             if (deductBalance) {
@@ -834,6 +1127,7 @@ export async function createAdminVacationRequestAction(
                     requestType,
                     daysUsedCorridos,
                     daysUsedHabiles,
+                    employeeNote,
                     status,
                     approverId: status === "APPROVED" ? caller.id : null,
                 },
@@ -844,6 +1138,8 @@ export async function createAdminVacationRequestAction(
                 ok: true as const,
                 requestId: created.id,
                 organizationId: targetUser.organizationId,
+                organizationName: targetUser.organization.name,
+                employeeEmail: targetUser.email,
                 employeeLabel: `${targetUser.name ?? ""} ${targetUser.surname ?? ""}`.trim() || targetUser.email,
             };
         });
@@ -851,6 +1147,18 @@ export async function createAdminVacationRequestAction(
         if (!txResult.ok) {
             return { error: txResult.error };
         }
+
+        await recordAuditLog({
+            action: "ADMIN_REQUEST_CREATED",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: txResult.organizationId,
+            targetType: "VacationRequest",
+            targetId: txResult.requestId,
+            summary: `Licencia cargada directamente a ${txResult.employeeLabel} (${requestType}, ${status}).`,
+            metadata: { requestType, status, deductBalance, daysUsedCorridos, daysUsedHabiles },
+        });
 
         console.info("[SECURITY] Licencia cargada directamente por administrador", {
             actorId: caller.id,
@@ -863,11 +1171,51 @@ export async function createAdminVacationRequestAction(
             timestamp: new Date().toISOString(),
         });
 
+        const totalDays = requestType === "vacaciones" ? daysUsedCorridos : daysUsedHabiles;
+        const periodStr = `${startDate.toLocaleDateString("es-AR", { timeZone: "UTC" })} al ${endDate.toLocaleDateString("es-AR", { timeZone: "UTC" })}`;
+
+        await createNotificationsForUsers({
+            userIds: [userId],
+            title:
+                status === "APPROVED"
+                    ? "Licencia registrada y aprobada"
+                    : "Licencia registrada por administración",
+            body: `Período ${periodStr} (${totalDays} días).`,
+            href:
+                status === "APPROVED"
+                    ? `/requests/${txResult.requestId}/constancia`
+                    : "/dashboard/history",
+            tone: status === "APPROVED" ? "success" : "info",
+        });
+
+        if (status === "APPROVED") {
+            const reviewerName = `${caller.name ?? ""} ${caller.surname ?? ""}`.trim() || caller.email;
+            try {
+                await sendVacationStatusEmailToEmployee({
+                    requestId: txResult.requestId,
+                    employeeEmail: txResult.employeeEmail,
+                    employeeName: txResult.employeeLabel,
+                    organizationName: txResult.organizationName,
+                    requestType,
+                    startDate,
+                    endDate,
+                    daysCount: totalDays,
+                    status: "APPROVED",
+                    reviewerName,
+                    employeeNote,
+                });
+            } catch (mailError) {
+                console.warn(
+                    "[SECURITY] Licencia cargada pero falló correo al empleado:",
+                    mailError instanceof Error ? mailError.name : "UnknownMailError"
+                );
+            }
+        }
+
         revalidatePath("/admin");
         revalidatePath("/dashboard");
         revalidatePath("/dashboard/history");
 
-        const totalDays = requestType === "vacaciones" ? daysUsedCorridos : daysUsedHabiles;
         const unit = requestType === "vacaciones" ? "corridos" : "hábiles";
         return {
             success: `Licencia cargada para ${txResult.employeeLabel} (${totalDays} días ${unit}).`,
@@ -1020,6 +1368,7 @@ export async function createDirectUserAction(
                 organizationId: org.id,
                 saldo_dias_corridos: saldoCorridos,
                 saldo_dias_habiles: saldoHabiles,
+                lastBalanceRenewalYear: getArgentinaCurrentYear(),
             },
             select: { id: true },
         });
@@ -1051,6 +1400,18 @@ export async function createDirectUserAction(
             warning = `${classifySmtpError(mailError)} Comparte este enlace único para que el colaborador cree su contraseña.`;
         }
 
+        await recordAuditLog({
+            action: "USER_CREATED_DIRECT",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: org.id,
+            targetType: "User",
+            targetId: createdUser.id,
+            summary: `Alta directa de ${name} ${surname} (${email}) con rol ${assignedRole} en ${org.name}.`,
+            metadata: { assignedRole, saldoCorridos, saldoHabiles },
+        });
+
         console.info("[SECURITY] Alta directa de personal ejecutada", {
             actorId: caller.id,
             targetUserId: createdUser.id,
@@ -1073,5 +1434,435 @@ export async function createDirectUserAction(
             error instanceof Error ? error.name : "UnknownError"
         );
         return { error: "No se pudo dar de alta al colaborador. Intenta nuevamente." };
+    }
+}
+
+export async function syncYearHolidaysAction(
+    _prevState: ActionFeedback,
+    formData: FormData
+): Promise<ActionFeedback> {
+    let caller;
+    try {
+        caller = await requireAdmin();
+    } catch {
+        return { error: "No tienes permisos para sincronizar feriados." };
+    }
+
+    const rl = await checkRateLimit(`sync-holidays:${caller.id}`, 20, 15 * 60 * 1000);
+    if (!rl.allowed) {
+        return { error: "Demasiadas sincronizaciones seguidas. Intenta en unos minutos." };
+    }
+
+    const yearNum = Number(formData.get("year"));
+    if (!Number.isInteger(yearNum) || yearNum < 2024 || yearNum > 2040) {
+        return { error: "Selecciona un año válido entre 2024 y 2040." };
+    }
+
+    try {
+        const res = await syncArgentinaHolidaysForYear(yearNum, {
+            force: true,
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+        });
+        revalidatePath("/admin");
+        revalidatePath("/dashboard");
+        revalidatePath("/dashboard/request");
+        return {
+            success: `Feriados oficiales de Argentina ${res.year} actualizados (${res.count} fechas desde ${res.source}).`,
+        };
+    } catch {
+        return { error: "No se pudieron sincronizar los feriados del año solicitado." };
+    }
+}
+
+export async function addCustomHolidayAction(
+    _prevState: ActionFeedback,
+    formData: FormData
+): Promise<ActionFeedback> {
+    let caller;
+    try {
+        caller = await requireAdmin();
+    } catch {
+        return { error: "No tienes permisos para cargar feriados." };
+    }
+
+    const dateStr = String(formData.get("date") ?? "").trim();
+    const description = sanitizeFreeText(formData.get("description"), 140);
+    const scope = String(formData.get("scope") ?? "org");
+
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(dateStr)) {
+        return { error: "Selecciona una fecha válida." };
+    }
+    if (description.length < 3) {
+        return { error: "Ingresa una descripción de al menos 3 caracteres." };
+    }
+
+    const parsedDate = new Date(`${dateStr}T12:00:00.000Z`);
+    const year = parsedDate.getUTCFullYear();
+    if (Number.isNaN(parsedDate.getTime()) || year < 2024 || year > 2040) {
+        return { error: "La fecha ingresada está fuera del rango permitido (2024-2040)." };
+    }
+
+    // Anti-IDOR: un ADMIN solo puede crear días no laborables para SU organización.
+    // Solo un SUPER_ADMIN puede crear un feriado global (organizationId = null) o elegir otra organización.
+    let targetOrgId: string | null = caller.organizationId;
+    if (caller.role === "SUPER_ADMIN") {
+        if (scope === "global") {
+            targetOrgId = null;
+        } else if (isValidUuid(scope)) {
+            targetOrgId = scope;
+        }
+    }
+
+    try {
+        const duplicate = await prisma.holiday.findFirst({
+            where: {
+                dateKey: dateStr,
+                organizationId: targetOrgId,
+            },
+            select: { id: true },
+        });
+        if (duplicate) {
+            return { error: "Ya existe un feriado o día no laborable registrado en esa fecha." };
+        }
+
+        const created = await prisma.holiday.create({
+            data: {
+                dateKey: dateStr,
+                year,
+                date: parsedDate,
+                description,
+                kind: targetOrgId ? "empresa" : "no_laborable",
+                source: "manual",
+                organizationId: targetOrgId,
+            },
+            select: { id: true },
+        });
+
+        await recordAuditLog({
+            action: "HOLIDAY_CREATED",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: targetOrgId ?? caller.organizationId,
+            targetType: "Holiday",
+            targetId: created.id,
+            summary: `Día no laborable "${description}" (${dateStr}) agregado (${targetOrgId ? "organización" : "global"}).`,
+        });
+
+        revalidatePath("/admin");
+        revalidatePath("/dashboard");
+        revalidatePath("/dashboard/request");
+        return { success: `Feriado / día no laborable "${description}" registrado.` };
+    } catch {
+        return { error: "No se pudo guardar el feriado." };
+    }
+}
+
+export async function deleteHolidayAction(holidayId: string) {
+    const caller = await requireAdmin();
+    if (!isValidUuid(holidayId)) {
+        throw new Error("Identificador de feriado inválido.");
+    }
+
+    const holiday = await prisma.holiday.findUnique({
+        where: { id: holidayId },
+        select: {
+            id: true,
+            dateKey: true,
+            description: true,
+            organizationId: true,
+        },
+    });
+
+    if (!holiday) {
+        throw new Error("Feriado no encontrado.");
+    }
+
+    // Anti-IDOR: ADMIN solo puede eliminar días no laborables propios de su organización (nunca feriados nacionales ni de otra empresa)
+    if (
+        caller.role !== "SUPER_ADMIN" &&
+        (!holiday.organizationId || holiday.organizationId !== caller.organizationId)
+    ) {
+        throw new Error("Solo puedes eliminar días no laborables propios de tu organización.");
+    }
+
+    await prisma.holiday.delete({ where: { id: holiday.id } });
+
+    await recordAuditLog({
+        action: "HOLIDAY_DELETED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: holiday.organizationId ?? caller.organizationId,
+        targetType: "Holiday",
+        targetId: holiday.id,
+        summary: `Feriado "${holiday.description}" (${holiday.dateKey}) eliminado.`,
+    });
+
+    revalidatePath("/admin");
+    revalidatePath("/dashboard");
+    revalidatePath("/dashboard/request");
+}
+
+export async function triggerAnnualRenewalAction(
+    _prevState: ActionFeedback,
+    formData: FormData
+): Promise<ActionFeedback> {
+    let caller;
+    try {
+        caller = await requireAdmin();
+    } catch {
+        return { error: "No tienes permisos para ejecutar la renovación anual." };
+    }
+
+    const rl = await checkRateLimit(`annual-renewal:${caller.id}`, 10, 15 * 60 * 1000);
+    if (!rl.allowed) {
+        return { error: "Demasiadas ejecuciones en poco tiempo. Intenta en unos minutos." };
+    }
+
+    const targetYear = Number(formData.get("targetYear"));
+    const forceRecalculate = formData.get("forceRecalculate") === "true";
+
+    if (!Number.isInteger(targetYear) || targetYear < 2026 || targetYear > 2040) {
+        return { error: "Selecciona un año de período válido (2026-2040)." };
+    }
+
+    // Anti-IDOR: ADMIN siempre opera sobre SU organización; SUPER_ADMIN puede elegir una organización o "ALL"
+    let targetOrgId: string | undefined = caller.organizationId;
+    if (caller.role === "SUPER_ADMIN") {
+        const rawOrg = String(formData.get("organizationId") ?? "");
+        if (rawOrg === "ALL") {
+            targetOrgId = undefined;
+        } else if (isValidUuid(rawOrg)) {
+            targetOrgId = rawOrg;
+        } else {
+            return { error: "Selecciona una organización válida." };
+        }
+    }
+
+    try {
+        // Asegurar que los feriados del año objetivo también queden sincronizados
+        await syncArgentinaHolidaysForYear(targetYear, {
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+        });
+
+        const res = await runAnnualBalanceRenewal({
+            targetYear,
+            organizationId: targetOrgId,
+            forceRecalculate,
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+        });
+
+        revalidatePath("/admin");
+        revalidatePath("/dashboard");
+
+        if (res.updatedCount === 0) {
+            return {
+                success: `Todos los colaboradores seleccionados ya tenían acreditado el período ${targetYear}. (Marca "Forzar recálculo" si deseas sobrescribir los saldos actuales con el cálculo LCT ${targetYear}).`,
+            };
+        }
+
+        return {
+            success: `Período anual ${targetYear} acreditado con éxito para ${res.updatedCount} colaborador(es) según antigüedad LCT.`,
+        };
+    } catch {
+        return { error: "Ocurrió un error al ejecutar la renovación anual." };
+    }
+}
+
+export async function toggleOrgAutoRenewAction(organizationId: string, enabled: boolean) {
+    const caller = await requireAdmin();
+
+    if (!isValidUuid(organizationId)) {
+        throw new Error("Organización inválida.");
+    }
+
+    if (caller.role !== "SUPER_ADMIN" && organizationId !== caller.organizationId) {
+        throw new Error("No tienes permisos sobre otra organización.");
+    }
+
+    const updated = await prisma.organization.update({
+        where: { id: organizationId },
+        data: { autoRenewBalances: Boolean(enabled) },
+        select: { id: true, name: true, autoRenewBalances: true },
+    });
+
+    await recordAuditLog({
+        action: "ORG_AUTO_RENEW_TOGGLED",
+        actorId: caller.id,
+        actorEmail: caller.email,
+        actorRole: caller.role,
+        organizationId: updated.id,
+        targetType: "Organization",
+        targetId: updated.id,
+        summary: `Renovación anual automática ${updated.autoRenewBalances ? "activada" : "pausada"} en ${updated.name}.`,
+    });
+
+    revalidatePath("/admin");
+}
+
+const updateUserProfileSchema = z.object({
+    userId: z.string().uuid("Identificador de colaborador inválido."),
+    name: z.string().trim().min(1, "El nombre es obligatorio.").max(80, "Máximo 80 caracteres."),
+    surname: z.string().trim().min(1, "El apellido es obligatorio.").max(80, "Máximo 80 caracteres."),
+    position: z.string().trim().min(1, "El cargo o puesto es obligatorio.").max(100, "Máximo 100 caracteres."),
+    joinDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/, "Selecciona una fecha de ingreso válida."),
+    birthday: z
+        .string()
+        .regex(/^\d{4}-\d{2}-\d{2}$/, "Fecha de nacimiento inválida.")
+        .optional()
+        .or(z.literal("")),
+    organizationId: z.string().uuid().optional().or(z.literal("")),
+});
+
+/**
+ * SOLO ADMIN (su propia organización, sobre colaboradores EMPLOYEE o su propio legajo)
+ * o SUPER_ADMIN (alcance global, incluyendo reasignación de organización):
+ * Actualiza los datos laborales del legajo sin exponer ni alterar credenciales ni roles.
+ */
+export async function updateUserProfileAction(
+    _prevState: ActionFeedback,
+    formData: FormData
+): Promise<ActionFeedback> {
+    let caller;
+    try {
+        caller = await requireAdmin();
+    } catch {
+        return { error: "No tienes permisos para editar legajos." };
+    }
+
+    const rl = await checkRateLimit(`update-user-profile:${caller.id}`, 40, 15 * 60 * 1000);
+    if (!rl.allowed) {
+        return { error: "Demasiadas modificaciones en poco tiempo. Intenta en unos minutos." };
+    }
+
+    const parsed = updateUserProfileSchema.safeParse({
+        userId: formData.get("userId"),
+        name: formData.get("name"),
+        surname: formData.get("surname"),
+        position: formData.get("position"),
+        joinDate: formData.get("joinDate"),
+        birthday: formData.get("birthday") ?? "",
+        organizationId: formData.get("organizationId") ?? "",
+    });
+
+    if (!parsed.success) {
+        return { error: parsed.error.issues[0]?.message || "Datos del legajo inválidos." };
+    }
+
+    const { userId, name, surname, position, joinDate, birthday, organizationId } = parsed.data;
+
+    const joinDt = new Date(`${joinDate}T12:00:00.000Z`);
+    if (Number.isNaN(joinDt.getTime()) || joinDt.getUTCFullYear() < 1950 || joinDt.getUTCFullYear() > 2100) {
+        return { error: "La fecha de ingreso está fuera del rango válido." };
+    }
+
+    let birthdayDt: Date | null = null;
+    if (birthday) {
+        birthdayDt = new Date(`${birthday}T12:00:00.000Z`);
+        if (
+            Number.isNaN(birthdayDt.getTime()) ||
+            birthdayDt.getUTCFullYear() < 1930 ||
+            birthdayDt.getTime() > Date.now()
+        ) {
+            return { error: "La fecha de nacimiento ingresada no es válida." };
+        }
+    }
+
+    try {
+        const targetUser = await prisma.user.findUnique({
+            where: { id: userId },
+            select: {
+                id: true,
+                email: true,
+                role: true,
+                organizationId: true,
+                organization: { select: { name: true } },
+            },
+        });
+
+        if (!targetUser) {
+            return { error: "Colaborador no encontrado." };
+        }
+
+        // Protección estricta Anti-IDOR + Separación de privilegios RBAC
+        if (caller.role !== "SUPER_ADMIN") {
+            if (targetUser.organizationId !== caller.organizationId) {
+                await recordAuditLog({
+                    action: "PROFILE_UPDATE_DENIED",
+                    actorId: caller.id,
+                    actorEmail: caller.email,
+                    actorRole: caller.role,
+                    organizationId: caller.organizationId,
+                    targetType: "User",
+                    targetId: targetUser.id,
+                    summary: "Intento bloqueado de edición de legajo fuera de la organización del administrador.",
+                });
+                return { error: "No tienes permisos sobre colaboradores de otra organización." };
+            }
+
+            if (targetUser.role !== "EMPLOYEE" && targetUser.id !== caller.id) {
+                return { error: "Solo un Super Administrador puede editar el legajo de otro administrador." };
+            }
+        }
+
+        let nextOrgId = targetUser.organizationId;
+        if (caller.role === "SUPER_ADMIN" && organizationId && organizationId !== targetUser.organizationId) {
+            const orgExists = await prisma.organization.findUnique({
+                where: { id: organizationId },
+                select: { id: true },
+            });
+            if (!orgExists) {
+                return { error: "La organización seleccionada no existe." };
+            }
+            nextOrgId = orgExists.id;
+        }
+
+        await prisma.user.update({
+            where: { id: targetUser.id },
+            data: {
+                name,
+                surname,
+                position,
+                join_date: joinDt,
+                birthday: birthdayDt,
+                organizationId: nextOrgId,
+            },
+        });
+
+        await recordAuditLog({
+            action: "USER_PROFILE_UPDATED",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: nextOrgId,
+            targetType: "User",
+            targetId: targetUser.id,
+            summary: `Legajo actualizado para ${name} ${surname} (${targetUser.email}) · Puesto: ${position}.`,
+            metadata: {
+                joinDate,
+                hasBirthday: Boolean(birthdayDt),
+                orgChanged: nextOrgId !== targetUser.organizationId,
+            },
+        });
+
+        revalidatePath("/admin");
+        revalidatePath("/dashboard");
+
+        return {
+            success: `Legajo de ${name} ${surname} actualizado correctamente.`,
+        };
+    } catch (error) {
+        console.error(
+            "[SECURITY] Error en updateUserProfileAction:",
+            error instanceof Error ? error.name : "UnknownError"
+        );
+        return { error: "No se pudo actualizar el legajo. Intenta nuevamente." };
     }
 }

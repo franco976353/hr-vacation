@@ -5,6 +5,8 @@ import { readSheet } from "read-excel-file/node";
 import { z } from "zod";
 import { revalidatePath } from "next/cache";
 import { prisma } from "@/lib/prisma";
+import { recordAuditLog } from "@/lib/audit";
+import { getArgentinaCurrentYear } from "@/lib/annual-automation";
 import { getCurrentUser, isAdminRole, isValidUuid } from "@/lib/auth-guards";
 import { checkRateLimit } from "@/lib/security/rate-limit";
 import { MAX_IMPORT_ROWS, validateAndQuarantineXlsx } from "@/lib/security/excel-upload";
@@ -474,6 +476,7 @@ export async function POST(request: NextRequest) {
                         organizationId: org.id,
                         saldo_dias_corridos: item.saldoCorridos,
                         saldo_dias_habiles: item.saldoHabiles,
+                        lastBalanceRenewalYear: getArgentinaCurrentYear(),
                     },
                 });
                 createdCount += 1;
@@ -503,6 +506,23 @@ export async function POST(request: NextRequest) {
                 emailsFailed += 1;
             }
         }
+
+        await recordAuditLog({
+            action: "USERS_IMPORTED_EXCEL",
+            actorId: caller.id,
+            actorEmail: caller.email,
+            actorRole: caller.role,
+            organizationId: org.id,
+            targetType: "Organization",
+            targetId: org.id,
+            summary: `Importación masiva Excel en ${org.name}: ${createdCount} alta(s), ${skippedCount} omitido(s), ${issues.length} observación(es).`,
+            metadata: {
+                createdCount,
+                skippedCount,
+                errorCount: issues.length,
+                scanEngine: validatedUpload.scanEngine,
+            },
+        });
 
         console.info("[SECURITY] Importación masiva de personal ejecutada", {
             actorId: caller.id,

@@ -3,7 +3,7 @@
   "version": "0.1.0",
   "private": true,
   "scripts": {
-    "dev": "prisma generate --schema=prisma/schema.prisma && next dev",
+    "dev": "prisma generate --schema=prisma/schema.prisma && next dev -H 127.0.0.1",
     "build": "prisma generate --schema=prisma/schema.prisma && next build",
     "start": "next start",
     "lint": "eslint"
@@ -11,6 +11,7 @@
   "dependencies": {
     "@prisma/adapter-pg": "^7.4.2",
     "@prisma/client": "^7.4.2",
+    "@vercel/schedules": "^0.1.0",
     "bcryptjs": "^3.0.3",
     "date-fns": "^4.1.0",
     "fflate": "^0.8.4",
@@ -39,5 +40,8 @@
     "prisma": "^7.4.2",
     "tailwindcss": "^4",
     "typescript": "^5"
+  },
+  "overrides": {
+    "zod": "$zod"
   }
 }

@@ -19,6 +19,7 @@ export default function CreateVacationModal({ users, isSuperAdmin }: CreateVacat
     const [requestType, setRequestType] = useState<"vacaciones" | "especial">("vacaciones");
     const [startDate, setStartDate] = useState("");
     const [endDate, setEndDate] = useState("");
+    const [employeeNote, setEmployeeNote] = useState("");
     const [deductBalance, setDeductBalance] = useState(true);
 
     const [state, formAction, isPending] = useActionState(
@@ -46,6 +47,7 @@ export default function CreateVacationModal({ users, isSuperAdmin }: CreateVacat
                 setIsOpen(false);
                 setStartDate("");
                 setEndDate("");
+                setEmployeeNote("");
             }, 1400);
             return () => clearTimeout(timer);
         }
@@ -180,6 +182,25 @@ export default function CreateVacationModal({ users, isSuperAdmin }: CreateVacat
                         <span className="text-xl font-semibold text-blue-800 tabular-nums">
                             {previewDays}
                         </span>
+                    </div>
+
+                    <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label className="text-xs font-medium text-slate-700">
+                                Motivo / Observación (opcional)
+                            </label>
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                                {employeeNote.length}/300
+                            </span>
+                        </div>
+                        <textarea
+                            name="employeeNote"
+                            value={employeeNote}
+                            onChange={(e) => setEmployeeNote(e.target.value)}
+                            maxLength={300}
+                            placeholder="Ej: Licencia acordada por examen / carga administrativa..."
+                            className="glass-input glass-textarea rounded-xl px-3.5 py-2.5 text-sm"
+                        />
                     </div>
 
                     <label className="flex items-start gap-2.5 cursor-pointer select-none">

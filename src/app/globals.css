@@ -290,6 +290,16 @@ body {
   box-shadow: 0 0 0 4px rgba(29, 78, 216, 0.14);
 }
 
+/* Auto-growing textarea preserving stable inline width (modern-web-guidance: form-fields-automatically-fit-contents) */
+.glass-textarea {
+  field-sizing: content;
+  width: 100%;
+  height: auto;
+  min-block-size: 3lh;
+  max-block-size: 8lh;
+  resize: vertical;
+}
+
 /* Native <dialog> Glass Modal + Top-Layer Entry/Exit Animations */
 dialog.corp-dialog {
   padding: 0;
@@ -565,4 +575,46 @@ input::-ms-clear {
 
 ::-webkit-scrollbar-thumb:hover {
   background: #94a3b8;
+}
+
+/* Viewport-aware Notification Bell Popover (modern-web-guidance: viewport-aware-dropdowns) */
+@supports (position-area: block-end) {
+  [popover].notification-popover {
+    inset: auto;
+    margin: 0.5rem 0 0 0;
+    position-area: block-end span-inline-start;
+    position-try-fallbacks: flip-block, flip-inline, flip-block flip-inline;
+  }
+}
+
+@supports not (position-area: block-end) {
+  [popover].notification-popover {
+    position: fixed;
+    inset: 4.5rem 1rem auto auto;
+    margin: 0;
+  }
+}
+
+/* Print optimization for Official Vacation Voucher (/requests/[id]/constancia) */
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 14mm;
+  }
+  body {
+    background: #ffffff !important;
+    color: #0f172a !important;
+  }
+  .no-print {
+    display: none !important;
+  }
+  .print-sheet {
+    box-shadow: none !important;
+    border: 1px solid #cbd5e1 !important;
+    backdrop-filter: none !important;
+    -webkit-backdrop-filter: none !important;
+    background: #ffffff !important;
+    max-width: 100% !important;
+    margin: 0 !important;
+  }
 }

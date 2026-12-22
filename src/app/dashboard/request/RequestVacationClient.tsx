@@ -1,17 +1,39 @@
 "use client";
 
-import { useState, useEffect, useActionState, useCallback, useLayoutEffect, useRef } from "react";
-import { addDays } from "date-fns";
+import {
+    useState,
+    useEffect,
+    useActionState,
+    useCallback,
+    useLayoutEffect,
+    useMemo,
+    useRef,
+} from "react";
+import { addDays, format } from "date-fns";
 import { DateRange } from "react-day-picker";
 import { Calendar } from "@/components/ui/Calendar";
 import GlowButton from "@/components/ui/GlowButton";
 import { submitVacationRequest } from "./actions";
 import { calculateVacationDays, calculateSpecialDays } from "@/lib/holidays";
-import { AlertCircle, Info } from "lucide-react";
+import { AlertCircle, CalendarHeart, Info, Paperclip, ShieldCheck, X } from "lucide-react";
 
 type LicenseType = "vacaciones" | "especial";
 
-export default function RequestVacationClient() {
+interface HolidaySummary {
+    id: string;
+    dateKey: string;
+    description: string;
+}
+
+const MAX_FILE_BYTES = 2 * 1024 * 1024;
+
+export default function RequestVacationClient({
+    holidays = [],
+    holidayDateKeys = [],
+}: {
+    holidays?: HolidaySummary[];
+    holidayDateKeys?: string[];
+}) {
     const [date, setDate] = useState<DateRange | undefined>({
         from: new Date(),
         to: addDays(new Date(), 5),
@@ -19,9 +41,13 @@ export default function RequestVacationClient() {
 
     const [type, setType] = useState<LicenseType>("vacaciones");
     const [hoveredType, setHoveredType] = useState<LicenseType | null>(null);
+    const [employeeNote, setEmployeeNote] = useState("");
+    const [selectedFile, setSelectedFile] = useState<{ name: string; size: number } | null>(null);
+    const [fileClientError, setFileClientError] = useState<string | null>(null);
     const [selectedDays, setSelectedDays] = useState(0);
     const [state, formAction, isPending] = useActionState(submitVacationRequest, {});
 
+    const fileInputRef = useRef<HTMLInputElement>(null);
     const trackRef = useRef<HTMLDivElement>(null);
     const dropletRef = useRef<HTMLSpanElement>(null);
     const btnRefs = useRef<Record<LicenseType, HTMLButtonElement | null>>({
@@ -40,17 +66,33 @@ export default function RequestVacationClient() {
     const from = date?.from;
     const to = date?.to;
 
+    const holidayDateObjects = useMemo(
+        () =>
+            holidayDateKeys.map((key) => {
+                const [y, m, d] = key.split("-").map(Number);
+                return new Date(y, m - 1, d);
+            }),
+        [holidayDateKeys]
+    );
+
+    const holidaysInSelectedRange = useMemo(() => {
+        if (!from || !to) return [];
+        const startKey = format(from, "yyyy-MM-dd");
+        const endKey = format(to, "yyyy-MM-dd");
+        return holidays.filter((h) => h.dateKey >= startKey && h.dateKey <= endKey);
+    }, [from, to, holidays]);
+
     useEffect(() => {
         if (from && to) {
             const days =
                 type === "vacaciones"
                     ? calculateVacationDays(from, to)
-                    : calculateSpecialDays(from, to);
+                    : calculateSpecialDays(from, to, holidayDateKeys);
             setSelectedDays(days);
         } else {
             setSelectedDays(0);
         }
-    }, [from, to, type]);
+    }, [from, to, type, holidayDateKeys]);
 
     const targetType = hoveredType ?? type;
 
@@ -109,16 +151,67 @@ export default function RequestVacationClient() {
         }
     }
 
+    function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+        setFileClientError(null);
+        const file = e.target.files?.[0];
+        if (!file) {
+            setSelectedFile(null);
+            return;
+        }
+        if (file.size > MAX_FILE_BYTES) {
+            setFileClientError("El archivo supera el máximo permitido de 2 MB.");
+            e.target.value = "";
+            setSelectedFile(null);
+            return;
+        }
+        setSelectedFile({ name: file.name, size: file.size });
+    }
+
+    function clearSelectedFile() {
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+        setSelectedFile(null);
+        setFileClientError(null);
+    }
+
     return (
         <div className="grid grid-cols-1 md:grid-cols-12 gap-6 items-start">
-            <div className="md:col-span-6">
+            <div className="md:col-span-6 space-y-3">
                 <Calendar
                     mode="range"
                     selected={date}
                     onSelect={setDate}
+                    modifiers={{ holiday: holidayDateObjects }}
+                    modifiersClassNames={{
+                        holiday: "font-bold text-indigo-700 underline decoration-indigo-400 decoration-2",
+                    }}
                     className="w-full"
                     numberOfMonths={1}
                 />
+
+                {holidaysInSelectedRange.length > 0 && (
+                    <div className="glass-card rounded-2xl p-4 text-xs text-indigo-950 space-y-1.5">
+                        <p className="font-semibold flex items-center gap-1.5 text-indigo-800">
+                            <CalendarHeart className="w-3.5 h-3.5" aria-hidden="true" />
+                            Feriados detectados en el período seleccionado:
+                        </p>
+                        <ul className="space-y-1 text-slate-600 pl-5 list-disc">
+                            {holidaysInSelectedRange.map((h) => (
+                                <li key={h.id}>
+                                    <span className="font-medium text-slate-800 tabular-nums">
+                                        {new Date(`${h.dateKey}T12:00:00.000Z`).toLocaleDateString(
+                                            "es-AR",
+                                            { timeZone: "UTC" }
+                                        )}
+                                        :
+                                    </span>{" "}
+                                    {h.description}
+                                </li>
+                            ))}
+                        </ul>
+                    </div>
+                )}
             </div>
 
             <div className="md:col-span-6 glass-card rounded-3xl p-6 sm:p-8">
@@ -127,13 +220,13 @@ export default function RequestVacationClient() {
                         Resumen de la solicitud
                     </h2>
 
-                    {state?.error && (
+                    {(state?.error || fileClientError) && (
                         <div
                             role="alert"
                             className="flex items-start gap-2.5 p-3.5 text-sm text-rose-800 bg-rose-50 border border-rose-200 rounded-xl"
                         >
                             <AlertCircle className="w-4 h-4 text-rose-600 shrink-0 mt-0.5" aria-hidden="true" />
-                            <span>{state.error}</span>
+                            <span>{fileClientError || state?.error}</span>
                         </div>
                     )}
 
@@ -168,7 +261,10 @@ export default function RequestVacationClient() {
                                 type="button"
                                 role="radio"
                                 aria-checked={type === "vacaciones"}
-                                onClick={() => setType("vacaciones")}
+                                onClick={() => {
+                                    setType("vacaciones");
+                                    clearSelectedFile();
+                                }}
                                 onPointerEnter={(e) => {
                                     setHoveredType("vacaciones");
                                     updateCaustic(e.clientX, e.clientY, "vacaciones");
@@ -210,13 +306,13 @@ export default function RequestVacationClient() {
                         {type === "especial" && (
                             <p className="mt-2 flex items-start gap-1.5 text-xs text-slate-500">
                                 <Info className="w-3.5 h-3.5 text-slate-400 shrink-0 mt-0.5" aria-hidden="true" />
-                                Día de estudio, turno médico, fallecimiento de familiar u otros motivos especiales (días hábiles).
+                                Día de estudio, turno médico, fallecimiento de familiar u otros motivos especiales (excluye fines de semana y feriados).
                             </p>
                         )}
 
                         <input type="hidden" name="type" value={type} />
-                        <input type="hidden" name="startDate" value={from?.toISOString() || ""} />
-                        <input type="hidden" name="endDate" value={to?.toISOString() || ""} />
+                        <input type="hidden" name="startDate" value={from ? format(from, "yyyy-MM-dd") : ""} />
+                        <input type="hidden" name="endDate" value={to ? format(to, "yyyy-MM-dd") : ""} />
                         <input type="hidden" name="selectedDays" value={selectedDays} />
                     </div>
 
@@ -239,6 +335,85 @@ export default function RequestVacationClient() {
                         </div>
                     </div>
 
+                    <div>
+                        <div className="flex items-center justify-between mb-1.5">
+                            <label
+                                htmlFor="employeeNote"
+                                className="text-xs font-semibold uppercase tracking-wider text-slate-500"
+                            >
+                                {type === "especial"
+                                    ? "Motivo de la licencia especial *"
+                                    : "Comentarios u observaciones (opcional)"}
+                            </label>
+                            <span className="text-[11px] text-slate-400 tabular-nums">
+                                {employeeNote.length}/300
+                            </span>
+                        </div>
+                        <textarea
+                            id="employeeNote"
+                            name="employeeNote"
+                            value={employeeNote}
+                            onChange={(e) => setEmployeeNote(e.target.value)}
+                            maxLength={300}
+                            required={type === "especial"}
+                            placeholder={
+                                type === "especial"
+                                    ? "Ej: Día de examen universitario, turno médico, mudanza..."
+                                    : "Ej: Primera quincena, tareas delegadas con el equipo..."
+                            }
+                            className="glass-input glass-textarea rounded-xl px-3.5 py-2.5 text-sm"
+                        />
+                    </div>
+
+                    {type === "especial" && (
+                        <div className="glass-subtle rounded-2xl p-4 space-y-2.5">
+                            <div className="flex items-center justify-between gap-2">
+                                <label
+                                    htmlFor="special-attachment"
+                                    className="text-xs font-semibold text-slate-700 inline-flex items-center gap-1.5"
+                                >
+                                    <Paperclip className="w-3.5 h-3.5 text-blue-700" aria-hidden="true" />
+                                    Adjuntar certificado o comprobante (opcional)
+                                </label>
+                                <span className="text-[11px] text-slate-500">PDF, JPG o PNG · máx. 2 MB</span>
+                            </div>
+
+                            <input
+                                ref={fileInputRef}
+                                id="special-attachment"
+                                name="attachment"
+                                type="file"
+                                accept=".pdf,.png,.jpg,.jpeg,application/pdf,image/png,image/jpeg"
+                                onChange={handleFileChange}
+                                className="block w-full text-xs text-slate-600 file:mr-3 file:py-1.5 file:px-3 file:rounded-lg file:border file:border-slate-300 file:text-xs file:font-medium file:bg-white file:text-slate-800 hover:file:bg-slate-50 file:cursor-pointer"
+                            />
+
+                            {selectedFile && (
+                                <div className="flex items-center justify-between gap-2 bg-white/85 border border-blue-200 rounded-xl px-3 py-2 text-xs">
+                                    <span className="truncate font-medium text-slate-800">
+                                        {selectedFile.name}{" "}
+                                        <span className="text-slate-500 font-normal tabular-nums">
+                                            ({(selectedFile.size / 1024).toFixed(0)} KB)
+                                        </span>
+                                    </span>
+                                    <button
+                                        type="button"
+                                        onClick={clearSelectedFile}
+                                        aria-label="Quitar archivo seleccionado"
+                                        className="text-slate-500 hover:text-rose-700 p-0.5 cursor-pointer"
+                                    >
+                                        <X className="w-3.5 h-3.5" aria-hidden="true" />
+                                    </button>
+                                </div>
+                            )}
+
+                            <p className="flex items-center gap-1.5 text-[11px] text-slate-500">
+                                <ShieldCheck className="w-3.5 h-3.5 text-emerald-700 shrink-0" aria-hidden="true" />
+                                Validación binaria anti-malware, limpieza de metadatos y acceso exclusivo para RR.HH.
+                            </p>
+                        </div>
+                    )}
+
                     <div className="bg-gradient-to-br from-blue-600/10 via-cyan-500/10 to-indigo-600/5 p-4 rounded-2xl border border-blue-300/60 flex justify-between items-center">
                         <div>
                             <span className="text-sm font-medium text-slate-800 block">
@@ -257,7 +432,13 @@ export default function RequestVacationClient() {
                         type="submit"
                         variant="primary"
                         className="w-full py-2.5 mt-1"
-                        disabled={!from || !to || selectedDays <= 0 || isPending}
+                        disabled={
+                            !from ||
+                            !to ||
+                            selectedDays <= 0 ||
+                            isPending ||
+                            (type === "especial" && employeeNote.trim().length < 3)
+                        }
                     >
                         {isPending ? "Enviando solicitud..." : "Confirmar solicitud"}
                     </GlowButton>

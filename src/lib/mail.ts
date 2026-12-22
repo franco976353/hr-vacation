@@ -1,4 +1,5 @@
 import nodemailer from "nodemailer";
+import { buildVacationIcsContent } from "@/lib/ics";
 
 let cachedEtherealAccount: { user: string; pass: string } | null = null;
 
@@ -107,6 +108,11 @@ async function createTransporter() {
                 host,
                 port,
                 secure: port === 465,
+                requireTLS: port !== 465,
+                tls: {
+                    minVersion: "TLSv1.2",
+                    rejectUnauthorized: true,
+                },
                 connectionTimeout: 10_000,
                 greetingTimeout: 10_000,
                 socketTimeout: 15_000,
@@ -256,4 +262,303 @@ export async function sendDirectOnboardingEmail({
     }
 
     return { setupUrl, isTest };
+}
+
+function getFromAddress(): string {
+    return (
+        cleanEnvValue(process.env.EMAIL_FROM) ||
+        cleanEnvValue(process.env.EMAIL_SERVER_USER) ||
+        '"HR Vacation" <noreply@hr-vacation.local>'
+    );
+}
+
+function formatDateEsAr(date: Date): string {
+    return new Intl.DateTimeFormat("es-AR", {
+        day: "2-digit",
+        month: "2-digit",
+        year: "numeric",
+        timeZone: "UTC",
+    }).format(date);
+}
+
+export interface NewRequestAdminEmailParams {
+    adminEmails: string[];
+    employeeName: string;
+    employeeEmail: string;
+    employeePosition?: string | null;
+    organizationName: string;
+    requestType: "vacaciones" | "especial";
+    startDate: Date;
+    endDate: Date;
+    daysCount: number;
+    employeeNote?: string | null;
+}
+
+export async function sendNewVacationRequestEmailToAdmins({
+    adminEmails,
+    employeeName,
+    employeeEmail,
+    employeePosition,
+    organizationName,
+    requestType,
+    startDate,
+    endDate,
+    daysCount,
+    employeeNote,
+}: NewRequestAdminEmailParams) {
+    const recipients = Array.from(new Set(adminEmails.map((e) => e.trim()).filter(Boolean)));
+    if (recipients.length === 0) return;
+
+    const { transporter, isTest } = await createTransporter();
+    const adminUrl = `${getAppBaseUrl()}/admin`;
+    const typeLabel = requestType === "vacaciones" ? "Vacaciones anuales" : "Licencia especial";
+    const unitLabel = requestType === "vacaciones" ? "días corridos" : "días hábiles";
+    const periodLabel = `${formatDateEsAr(startDate)} al ${formatDateEsAr(endDate)}`;
+
+    const safeEmployee = escapeHtml(employeeName);
+    const safeEmail = escapeHtml(employeeEmail);
+    const safePosition = employeePosition ? escapeHtml(employeePosition) : "";
+    const safeOrg = escapeHtml(organizationName);
+    const safeType = escapeHtml(typeLabel);
+    const safePeriod = escapeHtml(periodLabel);
+    const safeNote = employeeNote ? escapeHtml(employeeNote) : "";
+
+    const info = await transporter.sendMail({
+        from: getFromAddress(),
+        to: recipients,
+        subject: `Nueva solicitud de ${typeLabel}: ${employeeName} (${organizationName})`,
+        text: [
+            `Nueva solicitud registrada en HR Vacation (${organizationName})`,
+            ``,
+            `Colaborador: ${employeeName} (${employeeEmail})${employeePosition ? ` - ${employeePosition}` : ""}`,
+            `Tipo: ${typeLabel}`,
+            `Período: ${periodLabel} (${daysCount} ${unitLabel})`,
+            employeeNote ? `Motivo / Comentario: ${employeeNote}` : null,
+            ``,
+            `Revisa, aprueba o rechaza esta solicitud desde el panel de administración:`,
+            adminUrl,
+        ]
+            .filter(Boolean)
+            .join("\n"),
+        html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; color: #0f172a; line-height: 1.5;">
+                <h2 style="margin: 0 0 12px; color: #1e3a8a;">Nueva solicitud pendiente de revisión</h2>
+                <p style="margin: 0 0 16px; color: #334155;">
+                    <strong>${safeEmployee}</strong> (${safeEmail})${safePosition ? ` · ${safePosition}` : ""} registró una solicitud en <strong>${safeOrg}</strong>.
+                </p>
+                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-bottom: 16px;">
+                    <p style="margin: 0 0 6px;"><strong>Tipo:</strong> ${safeType}</p>
+                    <p style="margin: 0 0 6px;"><strong>Período:</strong> ${safePeriod}</p>
+                    <p style="margin: 0;"><strong>Días computados:</strong> ${daysCount} ${escapeHtml(unitLabel)}</p>
+                    ${
+                        safeNote
+                            ? `<p style="margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #e2e8f0;"><strong>Motivo / Observación:</strong> ${safeNote}</p>`
+                            : ""
+                    }
+                </div>
+                <p style="margin: 0 0 16px;">
+                    <a href="${adminUrl}" style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-weight: 600;">
+                        Revisar solicitud en el panel
+                    </a>
+                </p>
+            </div>
+        `,
+    });
+
+    if (isTest) {
+        console.info("[DEV] Admin new-request email preview URL:", nodemailer.getTestMessageUrl(info));
+    }
+}
+
+export interface RequestStatusEmployeeEmailParams {
+    requestId?: string;
+    employeeEmail: string;
+    employeeName: string;
+    organizationName: string;
+    requestType: string;
+    startDate: Date;
+    endDate: Date;
+    daysCount: number;
+    status: "APPROVED" | "REJECTED";
+    reviewerName: string;
+    rejectionReason?: string | null;
+    employeeNote?: string | null;
+}
+
+export async function sendVacationStatusEmailToEmployee({
+    requestId,
+    employeeEmail,
+    employeeName,
+    organizationName,
+    requestType,
+    startDate,
+    endDate,
+    daysCount,
+    status,
+    reviewerName,
+    rejectionReason,
+    employeeNote,
+}: RequestStatusEmployeeEmailParams) {
+    const { transporter, isTest } = await createTransporter();
+    const baseUrl = getAppBaseUrl();
+    const historyUrl = `${baseUrl}/dashboard/history`;
+    const voucherUrl =
+        status === "APPROVED" && requestId
+            ? `${baseUrl}/requests/${encodeURIComponent(requestId)}/constancia`
+            : null;
+    const isApproved = status === "APPROVED";
+    const statusLabel = isApproved ? "APROBADA" : "RECHAZADA";
+    const typeLabel = requestType === "vacaciones" ? "Vacaciones anuales" : "Licencia especial";
+    const unitLabel = requestType === "vacaciones" ? "días corridos" : "días hábiles";
+    const periodLabel = `${formatDateEsAr(startDate)} al ${formatDateEsAr(endDate)}`;
+
+    const safeEmployee = escapeHtml(employeeName);
+    const safeOrg = escapeHtml(organizationName);
+    const safeType = escapeHtml(typeLabel);
+    const safePeriod = escapeHtml(periodLabel);
+    const safeReviewer = escapeHtml(reviewerName);
+    const safeRejection = rejectionReason ? escapeHtml(rejectionReason) : "";
+    const safeNote = employeeNote ? escapeHtml(employeeNote) : "";
+
+    const icsAttachment =
+        isApproved && requestId
+            ? [
+                  {
+                      filename: "licencia-aprobada.ics",
+                      content: buildVacationIcsContent({
+                          requestId,
+                          employeeName,
+                          employeeEmail,
+                          organizationName,
+                          requestType,
+                          startDate,
+                          endDate,
+                          daysCount,
+                          approverName: reviewerName,
+                          appUrl: baseUrl,
+                      }),
+                      contentType: "text/calendar; charset=utf-8; method=PUBLISH",
+                  },
+              ]
+            : undefined;
+
+    const info = await transporter.sendMail({
+        from: getFromAddress(),
+        to: employeeEmail,
+        subject: isApproved
+            ? `Solicitud aprobada: ${typeLabel} (${periodLabel})`
+            : `Solicitud rechazada: ${typeLabel} (${periodLabel})`,
+        attachments: icsAttachment,
+        text: [
+            `Hola ${employeeName},`,
+            ``,
+            `Tu solicitud de ${typeLabel} en ${organizationName} fue ${statusLabel} por ${reviewerName}.`,
+            `Período: ${periodLabel} (${daysCount} ${unitLabel})`,
+            employeeNote ? `Tu motivo registrado: ${employeeNote}` : null,
+            !isApproved && rejectionReason ? `Motivo del rechazo: ${rejectionReason}` : null,
+            !isApproved ? `Los días descontados fueron reintegrados automáticamente a tu saldo disponible.` : null,
+            voucherUrl ? `Constancia oficial imprimible: ${voucherUrl}` : null,
+            ``,
+            `Consulta tu historial y saldo actualizado aquí:`,
+            historyUrl,
+        ]
+            .filter(Boolean)
+            .join("\n"),
+        html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; color: #0f172a; line-height: 1.5;">
+                <h2 style="margin: 0 0 12px; color: ${isApproved ? "#047857" : "#be123c"};">
+                    Tu solicitud fue ${statusLabel.toLowerCase()}
+                </h2>
+                <p style="margin: 0 0 16px; color: #334155;">
+                    Hola <strong>${safeEmployee}</strong>, tu solicitud en <strong>${safeOrg}</strong> fue revisada por <strong>${safeReviewer}</strong>.
+                </p>
+                <div style="background: #f8fafc; border: 1px solid #e2e8f0; border-radius: 12px; padding: 16px; margin-bottom: 16px;">
+                    <p style="margin: 0 0 6px;"><strong>Estado:</strong> <span style="color: ${isApproved ? "#047857" : "#be123c"}; font-weight: 700;">${statusLabel}</span></p>
+                    <p style="margin: 0 0 6px;"><strong>Tipo:</strong> ${safeType}</p>
+                    <p style="margin: 0 0 6px;"><strong>Período:</strong> ${safePeriod}</p>
+                    <p style="margin: 0;"><strong>Días:</strong> ${daysCount} ${escapeHtml(unitLabel)}</p>
+                    ${
+                        safeNote
+                            ? `<p style="margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #e2e8f0; color: #475569;"><strong>Tu comentario:</strong> ${safeNote}</p>`
+                            : ""
+                    }
+                    ${
+                        !isApproved && safeRejection
+                            ? `<p style="margin: 10px 0 0; padding-top: 10px; border-top: 1px solid #fecdd3; color: #9f1239;"><strong>Motivo del rechazo:</strong> ${safeRejection}</p>`
+                            : ""
+                    }
+                </div>
+                ${
+                    isApproved
+                        ? `<p style="margin: 0 0 16px; font-size: 13px; color: #475569;">Se adjuntó el archivo de calendario (<strong>.ics</strong>) para agendar estos días en Google Calendar u Outlook.</p>`
+                        : `<p style="margin: 0 0 16px; font-size: 13px; color: #475569;">Los días correspondientes ya fueron reintegrados automáticamente a tu saldo disponible.</p>`
+                }
+                <p style="margin: 0;">
+                    ${
+                        voucherUrl
+                            ? `<a href="${voucherUrl}" style="display: inline-block; background: #047857; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-weight: 600; margin-right: 8px;">Descargar constancia</a>`
+                            : ""
+                    }
+                    <a href="${historyUrl}" style="display: inline-block; background: #1d4ed8; color: #ffffff; text-decoration: none; padding: 10px 18px; border-radius: 8px; font-weight: 600;">
+                        Ver mis solicitudes
+                    </a>
+                </p>
+            </div>
+        `,
+    });
+
+    if (isTest) {
+        console.info("[DEV] Employee status email preview URL:", nodemailer.getTestMessageUrl(info));
+    }
+}
+
+export interface RequestCancelledAdminEmailParams {
+    adminEmails: string[];
+    employeeName: string;
+    organizationName: string;
+    requestType: string;
+    startDate: Date;
+    endDate: Date;
+    daysCount: number;
+}
+
+export async function sendCancelledVacationRequestEmailToAdmins({
+    adminEmails,
+    employeeName,
+    organizationName,
+    requestType,
+    startDate,
+    endDate,
+    daysCount,
+}: RequestCancelledAdminEmailParams) {
+    const recipients = Array.from(new Set(adminEmails.map((e) => e.trim()).filter(Boolean)));
+    if (recipients.length === 0) return;
+
+    const { transporter, isTest } = await createTransporter();
+    const adminUrl = `${getAppBaseUrl()}/admin`;
+    const typeLabel = requestType === "vacaciones" ? "Vacaciones anuales" : "Licencia especial";
+    const unitLabel = requestType === "vacaciones" ? "días corridos" : "días hábiles";
+    const periodLabel = `${formatDateEsAr(startDate)} al ${formatDateEsAr(endDate)}`;
+
+    const info = await transporter.sendMail({
+        from: getFromAddress(),
+        to: recipients,
+        subject: `Solicitud cancelada por ${employeeName} (${periodLabel})`,
+        text: `${employeeName} canceló su solicitud pendiente de ${typeLabel} (${periodLabel}, ${daysCount} ${unitLabel}) en ${organizationName}.\n\nPanel de administración: ${adminUrl}`,
+        html: `
+            <div style="font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif; max-width: 560px; color: #0f172a; line-height: 1.5;">
+                <h2 style="margin: 0 0 12px; color: #334155;">Solicitud pendiente cancelada</h2>
+                <p style="margin: 0 0 14px; color: #334155;">
+                    <strong>${escapeHtml(employeeName)}</strong> canceló su solicitud pendiente de <strong>${escapeHtml(typeLabel)}</strong> (${escapeHtml(periodLabel)} · ${daysCount} ${escapeHtml(unitLabel)}) en <strong>${escapeHtml(organizationName)}</strong>.
+                </p>
+                <p style="margin: 0;">
+                    <a href="${adminUrl}" style="color: #1d4ed8; font-weight: 600;">Ir al panel de administración</a>
+                </p>
+            </div>
+        `,
+    });
+
+    if (isTest) {
+        console.info("[DEV] Admin cancelled-request email preview URL:", nodemailer.getTestMessageUrl(info));
+    }
 }

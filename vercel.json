@@ -1,0 +1,19 @@
+{
+  "$schema": "https://openapi.vercel.sh/vercel.json",
+  "functions": {
+    "src/app/api/schedules/annual-maintenance/route.ts": {
+      "experimentalTriggers": [
+        {
+          "type": "schedule/v1beta"
+        }
+      ]
+    }
+  },
+  "schedules": {
+    "annual-holidays-and-balances": {
+      "schedule": "0 6 * * *",
+      "timezone": "America/Argentina/Buenos_Aires",
+      "function": "api/schedules/annual-maintenance"
+    }
+  }
+}

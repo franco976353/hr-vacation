@@ -1,9 +1,9 @@
 "use client";
 
-import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { CalendarPlus, History, LayoutDashboard, Shield } from "lucide-react";
+import { CalendarPlus, History, LayoutDashboard, Menu, Shield, X } from "lucide-react";
 
 interface LiquidGlassNavProps {
     showAdmin?: boolean;
@@ -24,10 +24,13 @@ export default function LiquidGlassNav({
     isSuperAdmin = false,
 }: LiquidGlassNavProps) {
     const pathname = usePathname();
+    const mobileMenuId = useId();
     const trackRef = useRef<HTMLUListElement>(null);
+    const mobileContainerRef = useRef<HTMLDivElement>(null);
     const itemRefs = useRef<Record<string, HTMLAnchorElement | null>>({});
     const dropletRef = useRef<HTMLSpanElement>(null);
 
+    const [mobileOpen, setMobileOpen] = useState(false);
     const [hoveredHref, setHoveredHref] = useState<string | null>(null);
     const [droplet, setDroplet] = useState<DropletRect>({
         left: 0,
@@ -61,6 +64,31 @@ export default function LiquidGlassNav({
         )?.href ?? null;
 
     const targetHref = hoveredHref ?? activeHref;
+
+    useEffect(() => {
+        setMobileOpen(false);
+    }, [pathname]);
+
+    useEffect(() => {
+        if (!mobileOpen) return;
+        const onKeyDown = (e: KeyboardEvent) => {
+            if (e.key === "Escape") setMobileOpen(false);
+        };
+        const onPointerDown = (e: PointerEvent) => {
+            if (
+                mobileContainerRef.current &&
+                !mobileContainerRef.current.contains(e.target as Node)
+            ) {
+                setMobileOpen(false);
+            }
+        };
+        document.addEventListener("keydown", onKeyDown);
+        document.addEventListener("pointerdown", onPointerDown);
+        return () => {
+            document.removeEventListener("keydown", onKeyDown);
+            document.removeEventListener("pointerdown", onPointerDown);
+        };
+    }, [mobileOpen]);
 
     const measureDroplet = useCallback((href: string | null) => {
         const track = trackRef.current;
@@ -132,12 +160,73 @@ export default function LiquidGlassNav({
     }
 
     return (
-        <nav aria-label="Principal" className="hidden md:block">
+        <nav aria-label="Principal" className="relative">
+            {/* Navegación móvil adaptable (< 768px) */}
+            <div ref={mobileContainerRef} className="md:hidden">
+                <button
+                    type="button"
+                    aria-expanded={mobileOpen}
+                    aria-controls={mobileMenuId}
+                    onClick={() => setMobileOpen((prev) => !prev)}
+                    className="liquid-glass-btn inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-medium text-slate-700 hover:text-slate-950 cursor-pointer"
+                >
+                    {mobileOpen ? (
+                        <X className="w-4 h-4 text-blue-700" aria-hidden="true" />
+                    ) : (
+                        <Menu className="w-4 h-4 text-blue-700" aria-hidden="true" />
+                    )}
+                    <span>Menú</span>
+                </button>
+
+                {mobileOpen && (
+                    <ul
+                        id={mobileMenuId}
+                        className="absolute left-0 top-full mt-2 w-56 glass-card rounded-2xl p-2 z-50 space-y-1"
+                    >
+                        {navItems.map((item) => {
+                            const isCurrent = activeHref === item.href;
+                            const Icon = item.icon;
+                            return (
+                                <li key={item.href}>
+                                    <Link
+                                        href={item.href}
+                                        aria-current={isCurrent ? "page" : undefined}
+                                        onClick={() => setMobileOpen(false)}
+                                        className={`flex items-center justify-between px-3.5 py-2.5 rounded-xl text-sm font-medium transition-colors ${
+                                            isCurrent
+                                                ? "liquid-glass-droplet text-blue-900"
+                                                : "text-slate-700 hover:bg-white/70 hover:text-slate-950"
+                                        }`}
+                                    >
+                                        <span className="inline-flex items-center gap-2.5">
+                                            <Icon
+                                                className={`w-4 h-4 ${
+                                                    isCurrent ? "text-blue-700" : "text-slate-500"
+                                                }`}
+                                                aria-hidden="true"
+                                            />
+                                            <span>{item.label}</span>
+                                        </span>
+                                        {isCurrent && (
+                                            <span
+                                                aria-hidden="true"
+                                                className="w-2 h-2 rounded-full bg-gradient-to-tr from-blue-700 to-cyan-500 shadow-[0_0_6px_rgba(6,182,212,0.75)]"
+                                            />
+                                        )}
+                                    </Link>
+                                </li>
+                            );
+                        })}
+                    </ul>
+                )}
+            </div>
+
+            {/* Navegación de escritorio con gota deslizante Liquid Glass (>= 768px) */}
             <ul
                 ref={trackRef}
                 onPointerMove={(e) => updateCaustic(e.clientX, e.clientY, hoveredHref ?? activeHref)}
                 onPointerLeave={() => setHoveredHref(null)}
-                className="liquid-glass-track flex items-center gap-1 p-1.5 rounded-2xl"
+                className="hidden md:flex liquid-glass-track items-center gap-1 p-1.5 rounded-2xl"
             >
                 <span
                     ref={dropletRef}

@@ -7,36 +7,41 @@ datasource db {
 }
 
 model Organization {
-  id          String       @id @default(uuid())
-  name        String
-  domain      String       @unique
-  users       User[]
-  invitations Invitation[]
+  id                String       @id @default(uuid())
+  name              String
+  domain            String       @unique
+  autoRenewBalances Boolean      @default(true)
+  users             User[]
+  invitations       Invitation[]
+  holidays          Holiday[]
+  auditLogs         AuditLog[]
 }
 
 model User {
-  id                  String            @id @default(uuid())
-  email               String            @unique
-  name                String?
-  surname             String?
-  position            String?
-  birthday            DateTime?
-  join_date           DateTime?
-  role                String            @default("EMPLOYEE") // "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE"
-  isActive            Boolean           @default(true)
-  password            String
-  tokenVersion        Int               @default(0)
-  failedLoginAttempts Int               @default(0)
-  lockoutUntil        DateTime?
-  resetToken          String?
-  resetTokenExpiry    DateTime?
-  organizationId      String
-  saldo_dias_corridos Int               @default(0)
-  saldo_dias_habiles  Int               @default(0)
-  organization        Organization      @relation(fields: [organizationId], references: [id])
-  approvals           VacationRequest[] @relation("ApprovedBy")
-  requests            VacationRequest[] @relation("UserRequests")
-  sentInvitations     Invitation[]      @relation("InvitedBy")
+  id                     String            @id @default(uuid())
+  email                  String            @unique
+  name                   String?
+  surname                String?
+  position               String?
+  birthday               DateTime?
+  join_date              DateTime?
+  role                   String            @default("EMPLOYEE") // "SUPER_ADMIN" | "ADMIN" | "EMPLOYEE"
+  isActive               Boolean           @default(true)
+  password               String
+  tokenVersion           Int               @default(0)
+  failedLoginAttempts    Int               @default(0)
+  lockoutUntil           DateTime?
+  resetToken             String?
+  resetTokenExpiry       DateTime?
+  organizationId         String
+  saldo_dias_corridos    Int               @default(0)
+  saldo_dias_habiles     Int               @default(0)
+  lastBalanceRenewalYear Int?
+  organization           Organization      @relation(fields: [organizationId], references: [id])
+  approvals              VacationRequest[] @relation("ApprovedBy")
+  requests               VacationRequest[] @relation("UserRequests")
+  sentInvitations        Invitation[]      @relation("InvitedBy")
+  notifications          Notification[]
 }
 
 model Invitation {
@@ -71,22 +76,96 @@ model RateLimitEntry {
 }
 
 model Holiday {
-  id          String   @id @default(uuid())
-  date        DateTime @unique
-  description String
+  id             String        @id @default(uuid())
+  dateKey        String        @default("") // "YYYY-MM-DD"
+  year           Int           @default(2026)
+  date           DateTime
+  description    String
+  kind           String        @default("inamovible") // "inamovible" | "trasladable" | "puente" | "no_laborable" | "empresa"
+  source         String        @default("auto")       // "argentinadatos" | "nager" | "algoritmico" | "manual"
+  organizationId String?                              // null = feriado nacional Argentina; UUID = día propio de la organización
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([year])
+  @@index([dateKey])
+  @@index([organizationId, year])
+}
+
+model HolidayYearSync {
+  year     Int      @id
+  source   String
+  count    Int
+  syncedAt DateTime @default(now())
 }
 
 model VacationRequest {
-  id               String   @id @default(uuid())
+  id               String             @id @default(uuid())
   userId           String
   startDate        DateTime
   endDate          DateTime
   requestType      String
   daysUsedCorridos Int
   daysUsedHabiles  Int
-  status           String   @default("PENDING")
+  status           String             @default("PENDING") // "PENDING" | "APPROVED" | "REJECTED" | "CANCELLED"
+  employeeNote     String?
+  rejectionReason  String?
+  cancelledAt      DateTime?
   approverId       String?
-  createdAt        DateTime @default(now())
-  approver         User?    @relation("ApprovedBy", fields: [approverId], references: [id])
-  user             User     @relation("UserRequests", fields: [userId], references: [id])
+  createdAt        DateTime           @default(now())
+  approver         User?              @relation("ApprovedBy", fields: [approverId], references: [id])
+  user             User               @relation("UserRequests", fields: [userId], references: [id])
+  attachment       RequestAttachment?
+
+  @@index([userId, status])
+  @@index([startDate, endDate])
+}
+
+model RequestAttachment {
+  id           String          @id @default(uuid())
+  requestId    String          @unique
+  storageUuid  String          @unique @default(uuid())
+  originalName String
+  mimeType     String
+  sizeBytes    Int
+  sha256Hash   String
+  scanEngine   String          @default("static-only")
+  content      Bytes
+  createdAt    DateTime        @default(now())
+  request      VacationRequest @relation(fields: [requestId], references: [id], onDelete: Cascade)
+}
+
+model AuditLog {
+  id             String        @id @default(uuid())
+  action         String
+  actorId        String?
+  actorEmail     String?
+  actorRole      String?
+  organizationId String?
+  targetType     String?
+  targetId       String?
+  summary        String
+  metadata       Json?
+  ipAddress      String?
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([organizationId, createdAt])
+  @@index([createdAt])
+  @@index([action])
+}
+
+model Notification {
+  id        String    @id @default(uuid())
+  userId    String
+  title     String
+  body      String
+  href      String?
+  tone      String    @default("info") // "info" | "success" | "warning" | "danger"
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt, createdAt])
+  @@index([userId, createdAt])
 }
